@@ -396,7 +396,7 @@ export default function Campus({ hash, notif }) {
   }
 
   // The layout depends on the role, so wait for the profile instead of flashing the student view.
-  if (campus.hasData && !profileSettled) return <div className="campus-app"><div className="campus-empty" role="status">Loading your campus…</div></div>
+  if (campus.loading || (campus.hasData && !profileSettled)) return <div className="campus-app"><div className="campus-empty" role="status">Loading your campus…</div></div>
 
   return <CampusContext.Provider value={{ following, follow, liked, toggleLiked, saved, save, visibleClubs, category, setCategory, clubById, eventById, clubs, events, publish: campus.publish, busy, setNotice }}><div className="campus-app">
     <a className="campus-skip" href="#campus-main" onClick={(event) => { event.preventDefault(); mainRef.current?.focus() }}>Skip to content</a>

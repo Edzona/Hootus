@@ -65,13 +65,26 @@ test('a 403 on an admin action shows the error and leaves the row unchanged', as
 
 test('the campus stays on a loading window until the role is known', async ({ page, api }) => {
   let release
+  let releaseCampus
   const held = new Promise(resolve => { release = resolve })
+  const campusHeld = new Promise(resolve => { releaseCampus = resolve })
+  const studentOnly = [
+    page.getByRole('tab', { name: 'Following' }),
+    page.getByRole('complementary', { name: 'Discover clubs and events' }),
+    page.getByRole('link', { name: 'Saved' }),
+  ]
   await signIn(page, api, 'partner')
-  api.get('/campus', ok(partnerCampus()))
+  api.get('/campus', async () => { await campusHeld; return ok(partnerCampus()) })
   api.get('/profile/me', async () => { await held; return ok(profile('partner')) })
   await page.goto('/#/dashboard')
 
-  // Campus data has arrived but the role has not: no student-only layout may appear.
+  // Campus itself is still loading: no student-only layout may appear.
+  await expect.poll(() => api.count('GET', '/campus')).toBe(1)
+  await expect(page.getByText('Loading your campus…')).toBeVisible()
+  for (const item of studentOnly) await expect(item).toHaveCount(0)
+
+  // Campus data has arrived but the role has not.
+  releaseCampus()
   await expect.poll(() => api.count('GET', '/profile/me')).toBe(1)
   await expect(page.getByText('Loading your campus…')).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Following' })).toHaveCount(0)
@@ -80,6 +93,5 @@ test('the campus stays on a loading window until the role is known', async ({ pa
   release()
   await expect(page.getByRole('tab', { name: 'Your feed' })).toBeVisible()
   await expect(page.getByText('Loading your campus…')).toHaveCount(0)
-  await expect(page.getByRole('tab', { name: 'Following' })).toHaveCount(0)
-  await expect(page.getByRole('complementary', { name: 'Discover clubs and events' })).toHaveCount(0)
+  for (const item of studentOnly) await expect(item).toHaveCount(0)
 })
