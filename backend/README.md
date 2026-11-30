@@ -56,10 +56,9 @@ On macOS, AirPlay may occupy port 5000. In that case set `PORT=5001` in
 `backend/.env` and `API_PROXY_TARGET=http://127.0.0.1:5001` in `frontend/.env`.
 
 The signup form calls `/api/auth/signup`. The backend validates the fields and
-requests a Supabase email code, passing `full_name` and `student_id` metadata for
-the existing profile trigger. Existing emails receive a normal sign-in code, and a
-duplicate student ID fails with a generic `AUTH_REQUEST_FAILED` error.
-Postgres enforces unique student IDs and case-insensitive unique profile emails.
+requests a Supabase email code, passing `full_name` metadata for the existing
+profile trigger. Existing emails receive a normal sign-in code. Postgres enforces
+case-insensitive unique profile emails.
 The "Already registered? Sign in" option only asks for an email and calls
 `/api/auth/signin` without trying to create a new account.
 The browser verifies the six-digit code with Supabase Auth (`verifyOtp`, type
@@ -100,25 +99,69 @@ Health returns `{ status: "ok" }` and checks process liveness only.
 | Method | Path | Access |
 | --- | --- | --- |
 | GET | `/health`, `/api/health` | Public |
-| POST | `/api/auth/signup` | Public; validated Temple email, name, student ID; requests an email code |
+| POST | `/api/auth/signup` | Public; validated Temple email and name; requests an email code |
 | POST | `/api/auth/signin` | Public; existing-account email-code request |
-| GET | `/api/profile/me` | Confirmed Temple user; own profile |
-| PATCH | `/api/profile/me` | Confirmed Temple user; own bio (max 500) and photo URL from their own `avatars` folder |
-| GET | `/api/listings` | Confirmed Temple user |
-| POST | `/api/listings` | Confirmed Temple user |
-| GET | `/api/feed` | Confirmed Temple user |
-| POST | `/api/feed` | Club leader/admin; perks require admin |
-| GET | `/api/campus` | Confirmed Temple user; clubs, events, posts, own saved posts, listing suggestions |
-| PUT | `/api/campus/actions/:action/:id` | Confirmed Temple user; idempotent follow/like/save/rsvp, `{ active: boolean }` |
-| POST | `/api/campus/clubs/:clubId/posts` | Owning club leader/admin; `{ text, eventId? }` |
-| POST | `/api/campus/clubs/:clubId/events` | Owning club leader/admin; event details |
+| GET | `/api/profile/me` | Confirmed member; own profile |
+| PATCH | `/api/profile/me` | Confirmed member; own bio (max 500), photo URL from own `avatars` folder, or `email_digest` |
+| GET | `/api/listings` | Confirmed member; visible listings only; optional `category=sales,gigs` filters before `limit`/`offset` |
+| POST | `/api/listings` | Confirmed member; `image_urls` must be the caller's own `listing-photos` uploads |
+| GET | `/api/listings/mine/sold` | Confirmed member; own sold listings, newest first |
+| GET | `/api/listings/:id/contact` | Confirmed member; active listing seller's email and display name (partners: own listings only) |
+| PATCH | `/api/listings/:id` | Listing author; edit own active listing |
+| PATCH | `/api/listings/:id/status` | Listing author; active listing to `{ status: "sold" \| "closed" }` |
+| GET | `/api/feed` | Confirmed member |
+| POST | `/api/feed` | Club leader/admin for events; club leader/partner/admin or approved club managers for perks (including moderators) |
+| GET | `/api/admin/users` | Admin; members' public `id`, name, role, photo, join date (`?search&role&limit&offset`, case-insensitive name match; never emails or Auth IDs) |
+| PATCH | `/api/admin/reports/:id/assignee` | Admin; `{ assigneeId }` public UUID of a moderator/admin, or `null` to unassign; open reports only |
+| PATCH | `/api/admin/users/:id` | Admin; `{ role }` for another member (not yourself), via `private.set_profile_role` |
+| GET | `/api/admin/listings` | Admin; all listings, any status (`?limit&offset`) |
+| PATCH | `/api/admin/listings/:id` | Admin; any listing's `status`, `title` or `description` |
+| DELETE | `/api/admin/listings/:id` | Admin; deletes any listing, returns `{ id }` |
+| PATCH | `/api/admin/feed/:id` | Admin; any feed post's `title` or `body` |
+| DELETE | `/api/admin/feed/:id` | Admin; deletes any feed post, returns `{ id }` |
+| GET | `/api/admin/club-requests` | Admin; club creation requests (`?limit&offset`) |
+| PATCH | `/api/admin/club-requests/:id` | Admin; approve or reject a pending club request (`{ decision, note? }`) |
+| POST | `/api/admin/partners` | Admin; onboard a third-party partner account and partner page |
+| GET | `/api/admin/clubs` | Admin; all clubs and partner pages (`?limit&offset`) |
+| GET | `/api/admin/clubs/:id` | Admin; one club or partner page |
+| POST | `/api/admin/clubs` | Admin; create a club and assign an approved founder |
+| PATCH | `/api/admin/clubs/:id/founder` | Admin; transfer a club to an approved member |
+| DELETE | `/api/admin/clubs/:id` | Admin; delete a club and its activity (partner pages are protected) |
+| GET | `/api/campus` | Confirmed member; clubs, events, posts, own saved posts, listing suggestions |
+| PUT | `/api/campus/actions/:action/:id` | Confirmed member; idempotent follow/like/save/rsvp, `{ active: boolean }` |
+| PATCH | `/api/campus/clubs/:clubId` | Club manager/leader/admin; edit club or partner page details |
+| POST | `/api/campus/clubs/:clubId/posts` | Club manager/leader/admin; `{ text, eventId?, image_urls? }` |
+| POST | `/api/campus/clubs/:clubId/events` | Club manager/leader/admin; event details and optional `image_urls` |
+| POST | `/api/campus/clubs/:clubId/membership` | Confirmed member; request to join a club |
+| DELETE | `/api/campus/clubs/:clubId/membership` | Confirmed member; cancel pending request or leave club |
+| GET | `/api/campus/clubs/:clubId/members` | Club manager/leader/admin; list pending and approved members |
+| PATCH | `/api/campus/clubs/:clubId/members/:memberId` | Club manager/leader/admin; approve/reject or change member role |
+| DELETE | `/api/campus/clubs/:clubId/members/:memberId` | Club manager/leader/admin; remove a non-founder member |
+| GET | `/api/campus/club-requests` | Confirmed member; own submitted club creation requests |
+| POST | `/api/campus/club-requests` | Confirmed member; submit a club creation request for admin review |
+| POST | `/api/reports` | Confirmed member; report visible listing, feed post, or club post |
+| GET | `/api/moderation/reports` | Admin or moderator; reports by status and assignment (`?status&assigned&limit&offset`, `assigned=me|unassigned`; includes assignee, never reporter identity) |
+| PATCH | `/api/moderation/reports/:id` | Admin or moderator; resolve or dismiss an open report |
+| GET | `/api/moderation/content` | Admin or moderator; scan content by required `kind`, optional `hidden`, and pagination |
+| PATCH | `/api/moderation/content/:kind/:id` | Admin or moderator; hide or restore content |
+| DELETE | `/api/moderation/content/:kind/:id` | Admin or moderator; delete content |
+| GET | `/api/notifications` | Confirmed member; own notifications, newest first, with `meta.unread` |
+| GET | `/api/notifications/unread-count` | Confirmed member; `{ unread }` |
+| POST | `/api/notifications/:notificationId/read` | Confirmed member; own notification, 204 |
+| POST | `/api/notifications/read-all` | Confirmed member; `{ marked }` |
+| GET, POST | `/api/digest/send` | Cron job (`Authorization: Bearer <CRON_SECRET>`); sends daily digest emails |
+| GET | `/api/digest/unsubscribe` | Public; one-click unsubscribe with signed `?token=` |
 
 Database tables use internal bigint primary/foreign keys and a unique `public_id`
 UUID. API responses expose the record UUID as `id`. Listings and feed posts
 contain `author: { name }` only (`name` can be null if not supplied). Other authors'
-UUIDs, Auth IDs, email addresses, and student IDs are never included. The signed-in
+UUIDs, Auth IDs, and email addresses are never included. The signed-in
 user's private profile endpoint includes their own profile UUID and account fields.
 Future seller actions should submit a listing UUID; the backend resolves the owner.
+Moderators otherwise retain student permissions; their moderation routes can
+review reports and hide, restore, or delete listings, feed posts, and club posts.
+Hidden content is omitted from normal member views, including for moderators and
+admins, and is available only in the moderation desk.
 
 The browser accesses Supabase Auth, but cannot read or write application tables.
 Normal data controllers use ``req.db(tx => tx`...`)`` with parameterized SQL.
@@ -208,13 +251,13 @@ npm test
 npm run test:integration
 ```
 
-Tests are split by feature into `auth`, `profile`, `listings`, `feed`, and
-`campus` files. HTTP behavior, domain validation, database access, and logging
-have separate files. Shared setup and fixture cleanup live in `tests/helpers/`.
-To run one feature against local Supabase, use, for example:
+Unit tests live in `tests/unit/`; tests that exercise the API against local
+Supabase live in `tests/integration/`. Shared setup and fixture cleanup live in
+`tests/helpers/`. To run one integration feature against local Supabase, use,
+for example:
 
 ```sh
-RUN_INTEGRATION=1 node --import tsx --test tests/campus.test.ts
+RUN_INTEGRATION=1 node --import tsx --test tests/integration/campus.test.ts
 ```
 
 The integration tests require local Supabase with all migrations applied,
@@ -277,10 +320,8 @@ Alternatively, use two separate Vercel projects from this repository:
 
 Vercel cannot connect to the Supabase instance on your laptop's `127.0.0.1`.
 Raw Realtime table subscriptions are deliberately unavailable to browser roles.
-The messages table remains in the publication, but its table grants are revoked.
-Messaging needs an authorized API and a separate minimal notification contract;
-do not re-enable table access to make raw subscriptions work. This scaffold does
-not include marketplace UI screens, uploads, message endpoints, or a deployment.
+Do not re-enable table access to make raw subscriptions work; notifications are
+read through the authorized `/api/notifications` endpoints, polled by the client.
 
 Email-confirmation setup is deferred for now. Before production, enable Confirm
 Email in hosted Supabase Auth. Local confirmation can be tested with the local
@@ -309,6 +350,66 @@ continues to use its restricted `DATABASE_URL`, transactions, and RLS. Vercel on
 runs `npm run build`; it does not generate types or need the local tooling URL.
 PgTyped parameterizes query values; it does not replace Zod or authorization.
 TypeScript is pinned to 5.9 because PgTyped CLI currently declares support through 5.
+
+## Notifications
+
+Apply the notification migrations in order. A trigger on `listings` creates a
+notification for each other member. While a member's listing notification is
+unread, new listings increase its `count` instead of adding rows.
+
+Individual notifications are delivered by browser push only (below); daily digest
+emails are sent separately to members who enable `profiles.email_digest`.
+`20261110170000_remove_message_email.sql` removed the earlier message email
+delivery. Supabase Auth still emails sign-in codes, which appear in local
+Mailpit as before.
+
+Run `supabase/tests/notifications.sql` like `access_control.sql`.
+
+### New-listing notifications
+
+`20261112120000_listing_notifications.sql` notifies every member who has push
+turned on (at least one saved device) when someone posts an active listing,
+except the seller. Each member has at most one unread `listing` notification:
+further listings raise its `count` and point it at the newest listing, and push
+is sent only when the row is created, so a burst of listings buzzes once.
+Loading the first page of `GET /api/listings` marks it read and re-arms it.
+
+`createListing` awaits delivery after its transaction commits, sending to
+devices in batches of 20; failures are logged and never fail the post. Fan-out
+happens inside the seller's request, which is fine at pilot size but should move
+to a background job if the number of members with push grows into the hundreds.
+
+Run `supabase/tests/listing_notifications.sql` like `access_control.sql`.
+
+### Browser push
+
+Apply `20261101000000_push_subscriptions.sql`. Each browser that turns on
+notifications saves one `push_subscriptions` row: an endpoint on the browser
+vendor's push service plus the browser's encryption keys. A new listing's
+notification is pushed to every device of each recipient once, when the
+notification is created, and tracked in `notifications.push_status`. Devices the
+push service reports as gone (404/410) are deleted.
+
+Generate server keys once and put them in `backend/.env` with
+`VAPID_SUBJECT=mailto:you@temple.edu`:
+
+```
+npx web-push generate-vapid-keys
+```
+
+Keep `VAPID_PRIVATE_KEY` secret. Changing the keys invalidates every saved
+subscription. Without keys, `/api/push/config` returns `publicKey: null` and push
+is skipped.
+
+The backend sends requests to whatever endpoint a browser registered, so
+endpoints are limited to Google, Mozilla, Microsoft and Apple push hosts
+(`src/helpers/pushContent.ts`). If a supported browser fails with "Unsupported
+push service", check its endpoint host and extend that list.
+
+The dev beta page (`#/beta/listings`) has a "Turn on notifications on this
+device" button. `frontend/public/sw.js` shows the notification and opens Hootus
+when it is clicked. Payloads name the listing, its category, price and seller.
+Run `supabase/tests/push.sql` like the other SQL tests.
 
 ## Campus communities
 

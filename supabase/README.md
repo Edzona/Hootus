@@ -12,7 +12,7 @@ an existing project.
 
 This early-stage schema is consolidated into one initial migration. It is for
 fresh databases, not an upgrade script for the old UUID-primary-key schema.
-Profile emails are unique case-insensitively, and student IDs remain unique.
+Profile emails are unique case-insensitively.
 
 Each application table has an internal `bigint generated always as identity`
 primary key and a unique public UUID (`public_id`). Foreign keys use internal
@@ -20,16 +20,22 @@ IDs. `profiles.auth_user_id` links to Supabase Auth's UUID. The backend maps
 public IDs to API `id` fields and never exposes numeric keys in HTTP responses.
 
 `seed.sql` contains the repeatable local demo student (Hana Tanaka,
-`hootus-demo@temple.edu`, student ID `900000001`). It is configured to run after
+`hootus-demo@temple.edu`). It is configured to run after
 migrations on a fresh local database. For an existing local database, run it
 in the local SQL Editor. It adds data without resetting the database and can
 be run twice safely. Do not apply this local-only seed to production.
 
 Run `tests/access_control.sql` as the database owner in a disposable project's
 SQL Editor after applying the migration. It checks signup/domain enforcement,
-role escalation, ownership, feed permissions, message privacy, unconfirmed and
+role escalation, ownership, feed permissions, unconfirmed and
 anonymous access, and publication membership; fixtures roll back. This does not
 test live WebSocket delivery, which requires a connected client.
+
+Run `tests/listing_notifications.sql` the same way. It checks listing notification
+grouping, privacy and push claims. `tests/push.sql` checks device privacy and
+moving an endpoint when another account signs in on that browser.
+`tests/listing_notifications.sql` checks that new listings notify everyone with
+push except the seller, grouping, author-only delivery and re-arming.
 
 ## Email sign-in codes
 
@@ -53,12 +59,20 @@ confirmation enabled in Supabase Auth.
 
 | Table | Read | Write |
 | --- | --- | --- |
-| `profiles` | Own profile; admins can read all | Own name, student ID, avatar and bio |
-| `listings` | All members | Members create their own; owner/admin edit or delete |
-| `feed_posts` | All members | Club leaders manage their own events; admins manage events and perks |
-| `messages` | Sender and recipient only, including for admins | Send as yourself; no client editing/deletion |
+| `profiles` | Own profile; admins can read all | Own avatar, bio and `email_digest` preference; admins can change roles |
+| `listings` | All members; hidden listings are visible only to admins/moderators through moderation queries | Members create their own; owner/admin edit or delete; moderators hide, restore, or delete |
+| `feed_posts` | All members; hidden posts are visible only to admins/moderators through moderation queries | Club leaders/managers and partners publish permitted content; admin/moderators manage visibility and deletion |
+| `clubs`, `club_events`, `club_posts` | Member-visible clubs and their content; hidden posts are visible only to admins/moderators through moderation queries; partner pages are scoped | Club leaders/managers edit pages and publish; admins manage clubs; admins/moderators manage post visibility and deletion |
+| `club_members`, `club_requests` | Own membership/requests; club leaders/managers and admins see relevant rows | Members request membership or club creation; leaders/managers handle membership and admins review club requests |
+| `notifications`, `push_subscriptions` | Own notifications and devices | Members manage read state and devices; the system creates notifications |
+| `content_reports` | Admins/moderators; reporters can read their own reports at the database level (no API exposes them) | Confirmed members submit reports; admins and moderators resolve or dismiss them; admins assign open reports to moderators/admins via `private.assign_report` |
 
 The table above describes backend operations under RLS, not direct browser access.
+The `moderator` profile role otherwise retains student permissions. Hidden-content
+columns are not writable by `hootus_api`; the moderation functions perform
+authorized hide/restore operations. Moderators with approved club-manager
+membership may publish perks. Normal listings, feed, campus, notification,
+contact, and digest reads omit hidden content.
 
 ### Profile photos (Storage)
 
@@ -80,11 +94,9 @@ where auth_user_id = '<auth-user-uuid>';
 ```
 
 Every signup starts as `student`, regardless of user-supplied role metadata.
-The trigger accepts `full_name` (or `name`) and `student_id` (or the form's
-`studentId`) from signup metadata. Student IDs are unique nine-digit strings,
-nullable for OAuth onboarding, and self-reported rather than enrollment-verified.
-Email and student ID stay private through profile RLS; a public author directory
-can be added separately later.
+The trigger accepts `full_name` (or `name`) from signup metadata. Email stays
+private through profile RLS; a public author directory can be added separately
+later.
 
 Listings use `sales`, `housing`, or `gigs`; `price_jpy` stores whole yen, with
 `NULL` for unspecified/negotiable prices and `0` for free items. Image URLs are
@@ -108,18 +120,11 @@ roles or PostgREST's `authenticator`.
 The local running schema has been updated without deleting existing records.
 The consolidated initial migration is still intended for a fresh project.
 
-## Realtime messages
+## Realtime
 
-`messages` remains in `supabase_realtime`, but browser roles cannot select the
-table, so raw Postgres Changes events are not available to them. A future
-messaging API must check participants and return only necessary fields; a
-separate authorized notification channel should publish minimal payloads.
-Do not restore browser table grants or send raw database rows to the frontend.
-Messages currently store plain text, not application-layer encrypted content.
-
-References: [Auth profile triggers](https://supabase.com/docs/guides/auth/managing-user-data),
-[RLS](https://supabase.com/docs/guides/database/postgres/row-level-security),
-[Realtime Postgres Changes](https://supabase.com/docs/guides/realtime/postgres-changes).
+Browser roles cannot select application tables, so raw Postgres Changes events are
+not available to them. Do not restore browser table grants or send raw database
+rows to the frontend.
 
 ## Campus schema and fixtures
 
@@ -128,7 +133,9 @@ the initial migration. It adds clubs, club events/posts, and private follow,
 like, save, and RSVP relationships. It also labels seeded listings with
 `is_sample`. Primary keys remain internal bigints with public UUIDs at the API.
 All seven new tables enable RLS, revoke browser access, and index foreign keys.
-Only a club's assigned leader or an admin can publish on its behalf.
+Only a club's assigned leader, approved manager, or an admin can publish on its
+behalf. Moderators may publish perks only when they have an approved manager
+membership.
 
 The two `private.club_*_count` functions deliberately use SECURITY DEFINER to
 return aggregate counts without exposing other students' relationship rows.

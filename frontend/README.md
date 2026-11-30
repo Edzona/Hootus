@@ -1,13 +1,15 @@
 # HUS frontend
 
 Run `npm install` and `npm run dev` from this directory. Use `npm run build`
-for production assets, `npm run lint` for ESLint, and `npm test` for auth redirect
-and isolated-build regression tests. Run the API in `backend/`
-and configure the Vite API proxy as described in its README.
+for production assets, `npm run lint` for ESLint, `npm test` for unit tests
+(auth redirect, campus data formatting, and sign-in code error messages), and
+`npm run test:integration` for the isolated-build test. Run the API in
+`backend/` and configure the Vite API proxy as described in its README.
 
-Shared browser imports from `backend/src/types/` must be dependency-free. Import
-campus actions from `campusAction.ts`, not the Zod-backed `domain.ts` module.
-The isolated-build test checks this without backend dependencies installed.
+Shared browser imports from `backend/src/types/` must be dependency-free. Shared
+enums live in `domain.ts`, `clubOptions.ts`, and `campusAction.ts`; backend-only
+Zod schemas live in `domainSchemas.ts`. The isolated-build test checks this
+without backend dependencies installed.
 
 ## Campus
 
@@ -17,12 +19,23 @@ resend after 60 seconds, and changing the email. Restoring an existing session
 preserves club, event, and profile links. See the backend README for the required
 hosted Supabase email-template settings.
 
+- `/#/signup`: email-code signup and sign-in.
 - `/#/clubs`: Following, Discover, and Events feeds, search, and interest filters.
 - `/#/clubs/:id`: club profile. IDs are UUIDs; seeded club slugs such as `film` also work.
 - `/#/events/:id`: event details and account-persisted RSVP. Seeded slugs such as `screening` also work.
 - `/#/dashboard`: club posts, marketplace finds, and housing suggestions.
 - `/#/activity` and `/#/saved`: the signed-in student's RSVPs and saved posts.
-- `/#/friends`: introduction for the future friends feature.
+- `/#/profile`: private profile and account settings.
+- `/#/club-studio`: club settings, membership, and publishing for club leaders/managers.
+- `/#/marketplace` and `/#/real-estate`: sales/gigs and housing listings.
+- `/#/admin`: admin-only desk for listing members, changing other members'
+  roles, managing clubs and founders, and moderating or deleting listings and
+  feed posts. Linked from the profile for admins; others see an admins-only
+  notice, and the API enforces the role.
+- `/#/moderation`: admin/moderator desk for reports and listings, feed posts,
+  and club posts. Admins and moderators can resolve or dismiss reports, hide or
+  restore content, and delete content; other roles see an access notice.
+  Members can report listings, offers, and club posts from their cards or details.
 
 The landing page's **Clubs & Orgs** link opens the campus. All campus data goes
 through the authenticated Express `/api/campus` API. The browser uses Supabase
