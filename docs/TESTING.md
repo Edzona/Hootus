@@ -15,8 +15,17 @@
   test builds an isolated copy of the frontend with frontend dependencies and
   shared backend types, not a browser session. The
   [Frontend workflow](../.github/workflows/frontend.yml) runs lint, unit tests,
-  the isolated build test and the normal build on matching paths. Staging has
-  no backend workflow configured.
+  the isolated build test, the normal build and the browser suite on matching
+  paths. Staging has no backend workflow configured.
+- **Frontend browser (Playwright, Chromium):** The production build served by
+  `vite preview`, with every `/api/*` response mocked in the `{ data }` /
+  `{ error: { code, message } }` contract and a seeded fake Supabase session.
+  Each test records every `/api` request (method, path, query) and asserts
+  exact counts, because each authenticated call costs one serverless invocation
+  plus two database transactions. Polling is driven by a fake clock. A request
+  to the Supabase host, or an unmocked `/api` call, fails the test. This proves
+  frontend request budgets and UI gating only; it does not exercise the backend,
+  Auth or RLS.
 - **Database SQL assertions:** Standalone transactional exercises for RLS and
   activity/digest behavior. Failures raise exceptions; fixture changes roll
   back. These are not discovered by the Node test runners.
@@ -50,7 +59,16 @@ npm run lint
 npm test
 npm run test:integration
 npm run build
+npm run test:e2e          # builds, then serves vite preview on 127.0.0.1:4173
 ```
+
+The browser suite needs no Supabase stack or credentials; it uses a dummy local
+URL and publishable key. Install its browser once with
+`npx playwright install chromium`, and keep port 4173 free. Each run writes an
+HTML report to `frontend/playwright-report/index.html`, a trace per test to
+`frontend/test-results/<test>-chromium/trace.zip` (open with
+`npx playwright show-trace`), and the recorded request counts to
+`frontend/test-results/request-counts.jsonl`. All three are git-ignored.
 
 Both packages also offer `npm run test:coverage` for their unit suite. Backend
 coverage excludes generated queries; neither command measures integration or
@@ -77,6 +95,27 @@ backend test process without recording credentials.
 | Frontend `npm run test:integration` | **1 passed, 0 failed, 0 skipped** |
 | Frontend `npm run lint`, `npm run build` | ESLint exited successfully; Vite built successfully |
 | Standalone SQL assertions | Both scripts completed without errors (**8 assertion blocks each**) |
+
+The browser suite was added after this run and is not part of it. On its
+branch, `npm run test:e2e` reported **19 passed, 0 failed, 0 skipped**.
+
+### Request budgets locked in by the browser suite
+
+| Scenario | `/api` requests |
+| --- | --- |
+| Landing page, signed out | 0 |
+| `#/dashboard` cold load | 4: `/campus?limit=100`, `/feed?limit=30`, `/notifications?limit=30`, `/profile/me` |
+| `#/dashboard` → `#/clubs` → `#/events` → `#/activity` | 0 `/notifications`, 0 `/campus` (was 3 `/notifications` before the `useNotifications` fix) |
+| 60 s idle on `#/dashboard` | 4 `/notifications`, 4 `/campus` |
+| 60 s with the tab hidden | 0 |
+| Tab becomes visible again | 1 `/notifications`, 1 `/campus` |
+| `/profile/me` on `#/dashboard` cold load | 1 |
+| `/profile/me` on `#/profile` cold load | 2 |
+| Events & Offers tab opened 3 times | 3 `/feed`, plus 1 on cold load |
+
+The last two rows are current baselines, not targets. Changing any number here
+means changing the matching assertion in
+[budgets.spec.js](../frontend/tests/e2e/budgets.spec.js).
 
 ## Test inventory
 
@@ -136,14 +175,24 @@ individual assertions. Test helpers are not suites.
 | Frontend unit | [campusData.test.mjs](../frontend/tests/unit/campusData.test.mjs) | 5 | Normalization of collections, listings, dates and relative times |
 | Frontend unit | [codeVerification.test.mjs](../frontend/tests/unit/codeVerification.test.mjs) | 3 | Six-digit code format and verification error messages |
 | Frontend integration | [build.test.mjs](../frontend/tests/integration/build.test.mjs) | 1 | Build with only frontend package dependencies and the shared types |
+| Frontend browser | [budgets.spec.js](../frontend/tests/e2e/budgets.spec.js) | 7 | Exact `/api` request counts for landing, dashboard cold load, navigation, idle polling, hidden tab, `/profile/me` and `/feed` |
+| Frontend browser | [roles.spec.js](../frontend/tests/e2e/roles.spec.js) | 5 | Admin/moderation UI gating per role with no privileged requests, a 403 that is not applied optimistically, and the campus loading window until the role is known |
+| Frontend browser | [session.spec.js](../frontend/tests/e2e/session.spec.js) | 4 | 401 from `/campus`, sign-out stopping all polling, network failure message and no console errors when leaving mid-request |
+| Frontend browser | [listings.spec.js](../frontend/tests/e2e/listings.spec.js) | 3 | "Load more" offset and duplicate removal, one request per filter change, and photo cleanup after a failed create (Storage mocked) |
 | SQL | [access_control.sql](../supabase/tests/access_control.sql) | 8 | Transactional assertions for signup, role escalation, ownership, feed access, browser grants and server privileges |
 | SQL | [listing_notifications.sql](../supabase/tests/listing_notifications.sql) | 8 | Listing and followed-club activity, privacy, read state and digest claims |
 
 ## Known gaps
 
-- No automated browser end-to-end suite: verify same-tab email sign-in, photo
+- The browser suite mocks the API, Auth and Storage, so no automated test
+  drives the real stack end to end: verify same-tab email sign-in, photo
   selection/compression, marketplace/contact flows, Club Studio, report
   assignment and keyboard/mobile behavior in an isolated staging environment.
+  Role gating in the browser suite is UI only; server permissions are covered
+  by the backend integration and SQL tests.
+- Known request duplication is recorded, not fixed: `/profile/me` is fetched
+  per component, `/campus` and `/notifications` poll separately, and `/feed`
+  refetches on each switch to Events & Offers.
 - Local tests do not verify hosted Supabase email templates, Storage settings,
   Vercel routing/cron or real SMTP delivery. Smoke-test the deployed preview
   and confirm its configuration before promoting staging.
