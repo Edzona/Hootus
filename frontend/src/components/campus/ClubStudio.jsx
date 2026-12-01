@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { apiRequest } from '../../lib/api'
+import { queryKeys } from '../../lib/queryClient'
+import { useAuthUserId } from '../../lib/useAuth'
 import { LISTING_PHOTO_LIMIT, removeListingPhotos, uploadListingPhotos } from '../../lib/listingPhotos'
 import { ClubCategory, ClubColor, EventPoster, allCategories, clubCategories } from '../../../../backend/src/types/clubOptions'
 
@@ -10,6 +13,8 @@ const emptyEventForm = {
 }
 
 export default function ClubStudio({ clubs, events, profile, onRefresh, onNotice }) {
+  const { userId } = useAuthUserId()
+  const queryClient = useQueryClient()
   const managed = clubs.filter((c) => c.canPost)
   const isPartner = profile?.role === 'partner'
   const canPostOffers = profile?.role === 'admin' || isPartner || managed.length > 0
@@ -219,6 +224,7 @@ export default function ClubStudio({ clubs, events, profile, onRefresh, onNotice
       'Promotional offer published to Events & Offers!',
     )
     if (ok) {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.feedRoot(userId) })
       setOfferForm({ title: '', businessName: '', couponCode: '', expiresAt: '', body: '' })
       setOfferPhotos([])
       setOfferPhotoKey((k) => k + 1)

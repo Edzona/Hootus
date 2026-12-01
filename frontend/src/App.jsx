@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Nav from './components/Nav'
 import SignUp from './components/SignUp'
 import Hero from './components/Hero'
@@ -18,11 +18,13 @@ import Marketplace from './components/Marketplace'
 import RealEstate from './components/RealEstate'
 import { supabase } from './lib/supabase'
 import { createDashboardRedirect } from './lib/authRedirect'
+import { queryClient } from './lib/queryClient'
 import useNotifications from './lib/useNotifications'
 
 export default function App() {
   const [hash, setHash] = useState(() => window.location.hash)
   const notif = useNotifications(hash)
+  const lastUserIdRef = useRef(null)
 
   useEffect(() => {
     const onHashChange = () => setHash(window.location.hash)
@@ -36,7 +38,14 @@ export default function App() {
       getHash: () => window.location.hash,
       navigate: (nextHash) => { window.location.hash = nextHash },
     })
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(redirect)
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      const nextUserId = session?.user?.id ?? null
+      if (event === 'SIGNED_OUT' || (lastUserIdRef.current && nextUserId !== lastUserIdRef.current)) {
+        queryClient.clear()
+      }
+      lastUserIdRef.current = nextUserId
+      redirect(event, session)
+    })
     return () => subscription.unsubscribe()
   }, [])
 

@@ -1,20 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { apiRequest } from '../lib/api'
 import { formatShortDate, formatYen } from '../lib/format'
+import { queryKeys } from '../lib/queryClient'
+import { useAuthUserId } from '../lib/useAuth'
 
 const doneLabel = { sales: 'Sold', housing: 'Rented', gigs: 'Filled' }
 
 export default function SoldHistory() {
-  const [items, setItems] = useState(null)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    const controller = new AbortController()
-    apiRequest('/listings/mine/sold?limit=50', { signal: controller.signal })
-      .then(next => { if (!controller.signal.aborted) setItems(next) })
-      .catch(err => { if (!controller.signal.aborted) setError(err.message) })
-    return () => controller.abort()
-  }, [])
+  const { userId } = useAuthUserId()
+  const { data: items = null, error: queryError } = useQuery({
+    queryKey: queryKeys.soldListings(userId),
+    queryFn: ({ signal }) => apiRequest('/listings/mine/sold?limit=50', { signal }),
+    enabled: Boolean(userId),
+    staleTime: 60_000,
+  })
+  const error = queryError?.message || ''
 
   return (
     <section className="border-2 border-ink bg-white p-6 shadow-hard md:col-span-2 md:p-8" aria-labelledby="sold-history-title">
