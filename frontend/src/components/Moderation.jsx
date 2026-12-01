@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { apiRequest } from '../lib/api'
+import { queryKeys } from '../lib/queryClient'
+import { useAuthUserId, useMyProfile } from '../lib/useAuth'
 import ReportRow from './moderation/ReportRow'
 import { ModerationTarget, ReportAssignment, ReportStatus } from '../../../backend/src/types/domain'
 
@@ -12,7 +15,9 @@ const tabs = [
 ]
 
 export default function Moderation() {
-  const [access, setAccess] = useState({ loading: true, allowed: false, error: '' })
+  const queryClient = useQueryClient()
+  const { userId, authError } = useAuthUserId()
+  const profileQuery = useMyProfile(userId)
   const [tab, setTab] = useState('reports')
   const [reportStatus, setReportStatus] = useState(ReportStatus.Open)
   const [assignedFilter, setAssignedFilter] = useState('all')
@@ -25,26 +30,13 @@ export default function Moderation() {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [attempt, setAttempt] = useState(0)
   const contentKind = tab === 'reports' ? null : tab
 
-  useEffect(() => {
-    const controller = new AbortController()
-    setAccess({ loading: true, allowed: false, error: '' })
-    apiRequest('/profile/me', { signal: controller.signal })
-      .then(profile => {
-        if (controller.signal.aborted) return
-        setAccess({
-          loading: false,
-          allowed: ['admin', 'moderator'].includes(profile.role),
-          error: '',
-        })
-      })
-      .catch(err => {
-        if (!controller.signal.aborted) setAccess({ loading: false, allowed: false, error: err.message })
-      })
-    return () => controller.abort()
-  }, [attempt])
+  const access = {
+    loading: userId === undefined || (Boolean(userId) && profileQuery.isLoading),
+    error: userId === null ? (authError || 'Please sign in first.') : (profileQuery.error?.message || ''),
+    allowed: Boolean(profileQuery.data && ['admin', 'moderator'].includes(profileQuery.data.role)),
+  }
 
   const loadReports = useCallback(async (offset = 0) => {
     if (offset === 0) setLoading(true)
@@ -109,6 +101,9 @@ export default function Moderation() {
     try {
       await apiRequest(`/moderation/content/${kind}/${id}`, { method: 'PATCH', body: { hidden } })
       setNotice(hidden ? 'Content hidden.' : 'Content restored.')
+      queryClient.invalidateQueries({ queryKey: queryKeys.listingsRoot(userId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.campus(userId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.feedRoot(userId) })
       await Promise.all([...(tab === 'reports' ? [loadReports()] : []), ...(contentKind ? [loadContent()] : [])])
     } catch (err) {
       setError(err.message)
@@ -125,6 +120,9 @@ export default function Moderation() {
     try {
       await apiRequest(`/moderation/content/${kind}/${id}`, { method: 'DELETE' })
       setNotice('Content deleted.')
+      queryClient.invalidateQueries({ queryKey: queryKeys.listingsRoot(userId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.campus(userId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.feedRoot(userId) })
       await Promise.all([...(tab === 'reports' ? [loadReports()] : []), ...(contentKind ? [loadContent()] : [])])
     } catch (err) {
       setError(err.message)
@@ -151,7 +149,7 @@ export default function Moderation() {
           : access.error ? (
             <div role="alert" className="mt-8 border-2 border-ink bg-white p-5 shadow-hard">
               <p>{access.error}</p>
-              <button type="button" onClick={() => setAttempt(value => value + 1)} className="mt-3 underline">Try again</button>
+              <button type="button" onClick={() => profileQuery.refetch()} className="mt-3 underline">Try again</button>
             </div>
           ) : !access.allowed ? (
             <div role="alert" className="mt-8 border-2 border-ink bg-white p-6 shadow-hard">

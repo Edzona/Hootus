@@ -45,3 +45,11 @@ export enum ReportAssignment {
   Me = 'me',
   Unassigned = 'unassigned',
 }
+
+export enum NotificationKind {
+  Listing = 'listing',
+  ClubPost = 'club_post',
+  ClubEvent = 'club_event',
+  ClubJoinRequest = 'club_join_request',
+  ClubJoinAccepted = 'club_join_accepted',
+}

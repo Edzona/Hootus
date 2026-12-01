@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiRequest } from '../lib/api'
 import { formatPrice } from '../lib/format'
 import { emptyListingForm, listingToForm, saveListing } from '../lib/listings'
+import { queryKeys } from '../lib/queryClient'
+import { useAuthUserId } from '../lib/useAuth'
 import ListingForm from './ListingForm'
 import ReportButton from './ReportButton'
-import { ModerationTarget } from '../../../backend/src/types/domain'
-import { supabase } from '../lib/supabase'
+import { ModerationTarget, NotificationKind } from '../../../backend/src/types/domain'
 
 const categoryLabels = { sales: 'For sale', gigs: 'Gigs', housing: 'Housing' }
 const PAGE_SIZE = 50
@@ -24,15 +26,13 @@ function buildMailLinks(email, sellerName, listing) {
 
 export default function ListingsHub({ mode }) {
   const isHousing = mode === 'housing'
+  const queryClient = useQueryClient()
+  const { userId } = useAuthUserId()
+  const signedIn = userId === undefined ? undefined : Boolean(userId)
 
-  const [signedIn, setSignedIn] = useState(undefined)
-  const [listings, setListings] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [actionError, setActionError] = useState('')
   const [notice, setNotice] = useState('')
   const [filter, setFilter] = useState('all')
-  const [hasMore, setHasMore] = useState(false)
-  const [loadingMore, setLoadingMore] = useState(false)
   const [composerOpen, setComposerOpen] = useState(false)
   const defaultCategory = isHousing ? 'housing' : 'sales'
   const [form, setForm] = useState(() => emptyListingForm(defaultCategory))
@@ -44,44 +44,70 @@ export default function ListingsHub({ mode }) {
   const [editing, setEditing] = useState(false)
   const [editForm, setEditForm] = useState(() => emptyListingForm('sales'))
   const [editPhotos, setEditPhotos] = useState([])
-  const [contact, setContact] = useState(null)
-  const [contactError, setContactError] = useState('')
-  const [contactLoading, setContactLoading] = useState(false)
   const [copied, setCopied] = useState('')
+  const [copyError, setCopyError] = useState('')
 
-  useEffect(() => {
-    if (!supabase) { setSignedIn(false); setLoading(false); return }
-    let active = true
-    supabase.auth.getSession().then(({ data }) => {
-      if (active) setSignedIn(Boolean(data.session))
-    }).catch(() => { if (active) setSignedIn(false) })
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (active) setSignedIn(Boolean(session))
-    })
-    return () => { active = false; listener.subscription.unsubscribe() }
-  }, [])
+  const categories = useMemo(
+    () => (isHousing ? ['housing'] : filter === 'all' ? ['sales', 'gigs'] : [filter]),
+    [isHousing, filter],
+  )
 
-  const loadListings = useCallback(async (offset = 0) => {
-    if (offset === 0) setLoading(true)
-    setError('')
-    try {
-      const categories = isHousing ? ['housing'] : filter === 'all' ? ['sales', 'gigs'] : [filter]
-      const data = await apiRequest(`/listings?limit=${PAGE_SIZE}&offset=${offset}&category=${categories.join(',')}`)
-      setListings((current) => (offset === 0 ? data : [
-        ...current, ...data.filter((item) => !current.some((existing) => existing.id === item.id)),
-      ]))
-      setHasMore(data.length === PAGE_SIZE)
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setLoading(false)
+  const listingsQuery = useInfiniteQuery({
+    queryKey: queryKeys.listings(userId, categories),
+    queryFn: ({ pageParam, signal }) => apiRequest(
+      `/listings?limit=${PAGE_SIZE}&offset=${pageParam}&category=${categories.join(',')}`,
+      { signal },
+    ),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) => (
+      lastPage.length === PAGE_SIZE ? allPages.reduce((sum, page) => sum + page.length, 0) : undefined
+    ),
+    enabled: signedIn === true,
+    staleTime: 30_000,
+  })
+
+  const listings = useMemo(() => {
+    const seen = new Set()
+    const items = []
+    for (const page of listingsQuery.data?.pages ?? []) {
+      for (const item of page) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id)
+          items.push(item)
+        }
+      }
     }
-  }, [isHousing, filter])
+    return items
+  }, [listingsQuery.data])
+
+  const loading = signedIn === undefined || (signedIn === true && listingsQuery.isLoading)
+  const hasMore = Boolean(listingsQuery.hasNextPage)
+  const loadingMore = listingsQuery.isFetchingNextPage
+  const error = actionError || listingsQuery.error?.message || ''
+
+  const contactQuery = useQuery({
+    queryKey: queryKeys.listingContact(userId, selected?.id),
+    queryFn: ({ signal }) => apiRequest(`/listings/${selected.id}/contact`, { signal }),
+    enabled: Boolean(userId && selected && !selected.is_mine),
+    staleTime: 5 * 60_000,
+  })
+  const contact = contactQuery.data ?? null
+  const contactLoading = Boolean(selected && !selected.is_mine && contactQuery.isLoading)
+  const contactError = copyError || contactQuery.error?.message || ''
 
   useEffect(() => {
-    if (signedIn === true) loadListings()
-    else if (signedIn === false) setLoading(false)
-  }, [signedIn, loadListings])
+    if (signedIn !== true || !userId) return
+    let active = true
+    apiRequest('/notifications/mark_read', { method: 'POST', body: { kind: NotificationKind.Listing } })
+      .then((res) => {
+        if (!active || !res?.marked) return
+        queryClient.setQueryData(queryKeys.notifications(userId), (current) => (
+          current ? current.map((n) => (n.kind === NotificationKind.Listing ? { ...n, read: true } : n)) : current
+        ))
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [signedIn, userId, isHousing, queryClient])
 
   useEffect(() => {
     if (!selected) return
@@ -93,33 +119,19 @@ export default function ListingsHub({ mode }) {
   useEffect(() => {
     setEditing(false)
     setEditPhotos([])
-    if (!selected || selected.is_mine) {
-      setContact(null)
-      setContactError('')
-      setContactLoading(false)
-      return
-    }
-    let active = true
-    setContact(null)
-    setContactError('')
-    setContactLoading(true)
-    apiRequest(`/listings/${selected.id}/contact`)
-      .then((data) => { if (active) setContact(data) })
-      .catch((err) => { if (active) setContactError(err.message) })
-      .finally(() => { if (active) setContactLoading(false) })
-    return () => { active = false }
+    setCopyError('')
   }, [selected])
 
   function choosePhotos(setFiles) {
     return (event, max) => {
       const chosen = Array.from(event.target.files ?? [])
       if (chosen.length > max) {
-        setError(`Choose up to ${max} photos.`)
+        setActionError(`Choose up to ${max} photos.`)
         event.target.value = ''
         setFiles([])
         return
       }
-      setError('')
+      setActionError('')
       setFiles(chosen)
     }
   }
@@ -128,12 +140,15 @@ export default function ListingsHub({ mode }) {
   async function submitListing(event, request, onSaved) {
     event.preventDefault()
     setBusy(true)
-    setError('')
+    setActionError('')
     try {
       onSaved(await saveListing(request))
-      await loadListings()
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.listingsRoot(userId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.campus(userId) }),
+      ])
     } catch (err) {
-      setError(err.message)
+      setActionError(err.message)
     } finally {
       setBusy(false)
     }
@@ -161,13 +176,17 @@ export default function ListingsHub({ mode }) {
     const label = status === 'sold' ? (soldLabel[listing.category] || 'Mark as sold') : 'Remove listing'
     if (!window.confirm(`${label}: "${listing.title}"? It will no longer appear in active listings.`)) return
     setBusy(true)
-    setError('')
+    setActionError('')
     try {
       await apiRequest(`/listings/${listing.id}/status`, { method: 'PATCH', body: { status } })
       setSelected(null)
-      await loadListings()
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.listingsRoot(userId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.campus(userId) }),
+        ...(status === 'sold' ? [queryClient.invalidateQueries({ queryKey: queryKeys.soldListings(userId) })] : []),
+      ])
     } catch (err) {
-      setError(err.message)
+      setActionError(err.message)
     } finally {
       setBusy(false)
     }
@@ -179,7 +198,7 @@ export default function ListingsHub({ mode }) {
       setCopied(key)
       setTimeout(() => setCopied(''), 2000)
     } catch {
-      setContactError('Could not copy to clipboard.')
+      setCopyError('Could not copy to clipboard.')
     }
   }
 
@@ -322,11 +341,7 @@ export default function ListingsHub({ mode }) {
             <button
               type="button"
               disabled={loadingMore}
-              onClick={async () => {
-                setLoadingMore(true)
-                await loadListings(listings.length)
-                setLoadingMore(false)
-              }}
+              onClick={() => listingsQuery.fetchNextPage()}
               className="border-2 border-ink bg-white px-5 py-2 font-mono text-xs uppercase tracking-widest disabled:opacity-50"
             >
               {loadingMore ? 'Loading…' : 'Load more'}

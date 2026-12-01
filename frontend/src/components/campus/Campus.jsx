@@ -1,9 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import Icon from './Icon'
 import ClubStudio from './ClubStudio'
 import Profile from '../Profile'
 import { apiRequest } from '../../lib/api'
+import { queryKeys } from '../../lib/queryClient'
+import { useAuthUserId, useMyProfile } from '../../lib/useAuth'
 import { formatNotification } from '../../lib/useNotifications'
 import ReportButton from '../ReportButton'
 import useCampusData from './useCampusData'
@@ -128,11 +131,22 @@ function PostComposer({ clubId }) {
 
 export default function Campus({ hash, notif }) {
   const path = hash.slice(1).split('?')[0]
+  const queryClient = useQueryClient()
+  const { userId } = useAuthUserId()
   const campus = useCampusData()
   const { clubs, events, posts, savedPosts, following, saved, liked,
     follow, save, like: toggleLiked, busy, notice, setNotice, incomingCount, revealPosts } = campus
-  const [profile, setProfile] = useState(null)
-  const [offers, setOffers] = useState([])
+  const profileQuery = useMyProfile(userId, { enabled: !campus.signInRequired && campus.hasData })
+  const profile = profileQuery.data ?? null
+  const profileSettled = !campus.hasData || !profileQuery.isLoading
+  const feedEnabled = !campus.signInRequired && campus.hasData
+  const { data: feedRows = [] } = useQuery({
+    queryKey: queryKeys.feed(userId, 30),
+    queryFn: ({ signal }) => apiRequest('/feed?limit=30', { signal }),
+    enabled: feedEnabled,
+    staleTime: 60_000,
+  })
+  const offers = feedEnabled ? feedRows.filter((item) => item.kind === 'perk') : []
   const [tab, setTab] = useState('discover')
   const notifications = notif?.notifications ?? []
   const unreadCount = notif?.unreadCount ?? 0
@@ -140,28 +154,6 @@ export default function Campus({ hash, notif }) {
   const userAvatarUrl = profile?.avatar_url
   const userInitials = profile ? initials : 'You'
   const userName = profile?.full_name || 'Your profile'
-  const loadOffers = useCallback(async (signal) => {
-    try {
-      const rows = await apiRequest('/feed?limit=30', { signal })
-      setOffers(rows.filter(item => item.kind === 'perk'))
-    } catch {
-      return
-    }
-  }, [])
-
-  useEffect(() => {
-    if (campus.signInRequired || !campus.hasData) { setProfile(null); setOffers([]); return }
-    const controller = new AbortController()
-    apiRequest('/profile/me', { signal: controller.signal })
-      .then(setProfile)
-      .catch(() => {})
-    loadOffers(controller.signal)
-    return () => controller.abort()
-  }, [campus.signInRequired, campus.hasData, loadOffers])
-
-  useEffect(() => {
-    if (tab === 'events-offers' && !campus.signInRequired && campus.hasData) loadOffers()
-  }, [tab, campus.signInRequired, campus.hasData, loadOffers])
 
   const clubById = (id) => clubs.find(club => club.id === id || club.slug === id)
   const eventById = (id) => events.find(event => event.id === id || event.slug === id)
@@ -227,7 +219,7 @@ export default function Campus({ hash, notif }) {
     const next = !profile.email_digest
     try {
       const updated = await apiRequest('/profile/me', { method: 'PATCH', body: { email_digest: next } })
-      setProfile(updated)
+      if (userId) queryClient.setQueryData(queryKeys.profile(userId), updated)
       setNotice(next ? 'Daily listing digest emails turned on.' : 'Daily listing digest emails turned off.')
     } catch (err) {
       setNotice(err.message)
@@ -297,7 +289,7 @@ export default function Campus({ hash, notif }) {
       <PostComposer clubId={selectedClub.id} />{incomingCount > 0 && <button type="button" className="new-post-banner" onClick={revealPosts}>New community updates · Show updates<Icon name="arrow" size={15} /></button>}<div className="feed-section-heading"><h2>From the club</h2></div>{feedPosts.filter((post) => post.club === selectedClub.id).map((post) => <Post key={post.id} post={post} />)}
     </>
     if (selectedEvent) return <section className="event-detail"><Poster event={selectedEvent} /><div className="event-detail-content"><a className="event-host" href={`#/clubs/${selectedEvent.club}`}><Avatar club={clubById(selectedEvent.club)} /><span>Hosted by<strong>{clubById(selectedEvent.club)?.name || 'Campus club'}</strong></span><Icon name="arrow" size={18} /></a><span className="campus-caption">{selectedEvent.type}</span><h1>{selectedEvent.title}</h1><div className="event-facts"><p><Icon name="calendar" /><span>{selectedEvent.date}<small>{selectedEvent.time}</small></span></p><p><Icon name="pin" /><span>{selectedEvent.location}<small>{selectedEvent.price}</small></span></p></div><h2>The plan</h2><p>{selectedEvent.description}</p><PhotoGrid urls={selectedEvent.imageUrls} label={selectedEvent.title} /><p>{selectedEvent.note}</p><p className="preview-note">Times shown in Japan time.</p></div></section>
-    if (path === '/profile') return <Profile embedded onProfileChange={setProfile} />
+    if (path === '/profile') return <Profile embedded />
     if (path === '/club-studio') return <ClubStudio clubs={clubs} events={events} profile={profile} onRefresh={campus.refresh} onNotice={setNotice} />
     if (path === '/activity') return <>
       <div className="page-intro"><h1>Your activity</h1><p>Notifications, listing alerts, and upcoming plans in one place.</p></div>
@@ -392,6 +384,9 @@ export default function Campus({ hash, notif }) {
       </div>
     </>
   }
+
+  // The layout depends on the role, so wait for the profile instead of flashing the student view.
+  if (campus.loading || (campus.hasData && !profileSettled)) return <div className="campus-app"><div className="campus-empty" role="status">Loading your campus…</div></div>
 
   return <CampusContext.Provider value={{ following, follow, liked, toggleLiked, saved, save, visibleClubs, category, setCategory, clubById, eventById, clubs, events, publish: campus.publish, busy, setNotice }}><div className="campus-app">
     <a className="campus-skip" href="#campus-main" onClick={(event) => { event.preventDefault(); mainRef.current?.focus() }}>Skip to content</a>

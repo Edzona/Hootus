@@ -10,15 +10,18 @@
     "test": "node --test tests/unit/*.test.mjs",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude='tests/**' tests/unit/*.test.mjs",
     "test:integration": "node --test tests/integration/*.test.mjs",
+    "test:e2e": "playwright test",
     "preview": "vite preview"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.109.0",
+    "@tanstack/react-query": "5.108.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.13.0",
+    "@playwright/test": "1.65.1",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",

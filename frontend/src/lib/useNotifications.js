@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiRequest } from './api'
-import { supabase } from './supabase'
+import { queryKeys } from './queryClient'
+import { useAuthUserId } from './useAuth'
 
 // Shared notification text & destination link for both the toast and Activity list.
 export function formatNotification(n) {
@@ -50,60 +52,41 @@ export function formatNotification(n) {
 
 // Top-level 15s notification poller shared across Community, Marketplace, and Real estate.
 export default function useNotifications(hash) {
-  const [signedIn, setSignedIn] = useState(false)
-  const [notifications, setNotifications] = useState([])
+  const { userId } = useAuthUserId()
+  const client = useQueryClient()
   const [toast, setToast] = useState(null)
   const lastKeyRef = useRef(null)
-  const onActivity = hash.startsWith('#/activity')
+  const onActivityRef = useRef(false)
+  onActivityRef.current = hash.startsWith('#/activity')
+
+  const { data: notifications = [] } = useQuery({
+    queryKey: queryKeys.notifications(userId),
+    queryFn: ({ signal }) => apiRequest('/notifications?limit=30', { signal }),
+    enabled: Boolean(userId),
+    staleTime: 10_000,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
+  })
 
   useEffect(() => {
-    if (!supabase) return
-    let active = true
-    supabase.auth.getSession().then(({ data }) => {
-      if (active) setSignedIn(Boolean(data.session))
-    }).catch(() => {})
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (active) setSignedIn(Boolean(session))
-    })
-    return () => { active = false; subscription.unsubscribe() }
-  }, [])
-
-  const load = useCallback((signal) => {
-    if (!signedIn) return
-    apiRequest('/notifications?limit=30', { signal })
-      .then((rows) => {
-        setNotifications(rows)
-        const latest = rows.find((n) => !n.read)
-        const nextKey = latest ? latest.id : ''
-        if (lastKeyRef.current !== null && nextKey && nextKey !== lastKeyRef.current) {
-          setToast({
-            text: formatNotification(latest).title,
-            href: onActivity ? null : '#/activity',
-          })
-        }
-        lastKeyRef.current = nextKey
-      })
-      .catch(() => {})
-  }, [signedIn, onActivity])
-
-  useEffect(() => {
-    if (!signedIn) {
-      setNotifications([])
+    if (!userId) {
       setToast(null)
       lastKeyRef.current = null
       return
     }
-    const controller = new AbortController()
-    load(controller.signal)
-    const poll = () => { if (!document.hidden) load(controller.signal) }
-    const interval = setInterval(poll, 15000)
-    document.addEventListener('visibilitychange', poll)
-    return () => {
-      controller.abort()
-      clearInterval(interval)
-      document.removeEventListener('visibilitychange', poll)
+    const latest = notifications.find((n) => !n.read)
+    const nextKey = latest ? latest.id : ''
+    if (lastKeyRef.current !== null && nextKey && nextKey !== lastKeyRef.current) {
+      setToast({
+        text: formatNotification(latest).title,
+        href: onActivityRef.current ? null : '#/activity',
+      })
+      if (latest.kind === 'listing') {
+        client.invalidateQueries({ queryKey: queryKeys.listingsRoot(userId) })
+      }
     }
-  }, [signedIn, hash, load])
+    lastKeyRef.current = nextKey
+  }, [userId, notifications, client])
 
   useEffect(() => {
     if (!toast) return
@@ -111,19 +94,23 @@ export default function useNotifications(hash) {
     return () => clearTimeout(timer)
   }, [toast])
 
-  async function markRead(id) {
+  const markRead = useCallback(async (id) => {
     await apiRequest(`/notifications/${id}/read`, { method: 'POST' })
-    setNotifications((current) => current.map((n) => (n.id === id ? { ...n, read: true } : n)))
-  }
+    client.setQueryData(queryKeys.notifications(userId), (current) => (
+      current ? current.map((n) => (n.id === id ? { ...n, read: true } : n)) : current
+    ))
+  }, [client, userId])
 
-  async function markAllRead() {
+  const markAllRead = useCallback(async () => {
     await apiRequest('/notifications/read-all', { method: 'POST' })
-    setNotifications((current) => current.map((n) => ({ ...n, read: true })))
-  }
+    client.setQueryData(queryKeys.notifications(userId), (current) => (
+      current ? current.map((n) => ({ ...n, read: true })) : current
+    ))
+  }, [client, userId])
 
   return {
-    notifications,
-    unreadCount: notifications.filter((n) => !n.read).length,
+    notifications: userId ? notifications : [],
+    unreadCount: userId ? notifications.filter((n) => !n.read).length : 0,
     toast,
     dismissToast: () => setToast(null),
     markRead,

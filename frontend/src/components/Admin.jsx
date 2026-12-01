@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Wordmark } from './Logo'
 import { apiRequest } from '../lib/api'
 import { formatShortDate } from '../lib/format'
+import { queryKeys } from '../lib/queryClient'
+import { useAuthUserId, useMyProfile } from '../lib/useAuth'
 import { PartnerCategory, partnerCategories } from '../../../backend/src/types/clubOptions'
 import { ReportAssignment, ReportStatus } from '../../../backend/src/types/domain'
 import ClubDesk from './admin/ClubDesk'
@@ -28,6 +31,9 @@ const fetchReports = (filter, offset, signal) => {
 }
 
 export default function Admin() {
+  const queryClient = useQueryClient()
+  const { userId, authError } = useAuthUserId()
+  const profileQuery = useMyProfile(userId)
   const [state, setState] = useState({ loading: true, error: '', allowed: false })
   const [meId, setMeId] = useState(null)
   const [data, setData] = useState({ users: [], members: [], reports: [], clubRequests: [], listings: [], feed: [] })
@@ -46,19 +52,38 @@ export default function Admin() {
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    if (userId === undefined) {
+      setState({ loading: true, error: '', allowed: false })
+      return
+    }
+    if (userId === null) {
+      setState({ loading: false, error: authError || 'Please sign in first.', allowed: false })
+      return
+    }
+    if (profileQuery.isLoading) {
+      setState({ loading: true, error: '', allowed: false })
+      return
+    }
+    if (profileQuery.error) {
+      setState({ loading: false, error: profileQuery.error.message, allowed: false })
+      return
+    }
+    const profile = profileQuery.data
+    if (!profile || profile.role !== 'admin') {
+      setState({ loading: false, error: '', allowed: false })
+      return
+    }
     const controller = new AbortController()
     const { signal } = controller
     setState({ loading: true, error: '', allowed: false })
-    apiRequest('/profile/me', { signal })
-      .then(async profile => {
-        if (profile.role !== 'admin') return setState({ loading: false, error: '', allowed: false })
-        setMeId(profile.id)
-        const [users, reports, clubRequests, listings, feed, moderators, admins] = await Promise.all([
-          fetchPage('users', 0, signal), fetchReports({ status: ReportStatus.Open, assigned: 'all' }, 0, signal),
-          fetchPage('clubRequests', 0, signal), fetchPage('listings', 0, signal), fetchPage('feed', 0, signal),
-          apiRequest('/admin/users?role=moderator&limit=100', { signal }),
-          apiRequest('/admin/users?role=admin&limit=100', { signal }),
-        ])
+    setMeId(profile.id)
+    Promise.all([
+      fetchPage('users', 0, signal), fetchReports({ status: ReportStatus.Open, assigned: 'all' }, 0, signal),
+      fetchPage('clubRequests', 0, signal), fetchPage('listings', 0, signal), fetchPage('feed', 0, signal),
+      apiRequest('/admin/users?role=moderator&limit=100', { signal }),
+      apiRequest('/admin/users?role=admin&limit=100', { signal }),
+    ])
+      .then(([users, reports, clubRequests, listings, feed, moderators, admins]) => {
         setData({ users, members: users, reports, clubRequests, listings, feed })
         setStaff([...admins, ...moderators])
         setMore({
@@ -69,7 +94,7 @@ export default function Admin() {
       })
       .catch(err => { if (!signal.aborted) setState({ loading: false, error: err.message, allowed: false }) })
     return () => controller.abort()
-  }, [attempt])
+  }, [userId, authError, profileQuery.isLoading, profileQuery.error, profileQuery.data, attempt])
 
   // Changes apply only after the API confirms them.
   async function run(key, request, apply) {
@@ -107,14 +132,20 @@ export default function Admin() {
       updated => { replace('users', updated); replace('members', updated) })
   }
 
+  function invalidatePublicCaches() {
+    queryClient.invalidateQueries({ queryKey: queryKeys.listingsRoot(userId) })
+    queryClient.invalidateQueries({ queryKey: queryKeys.campus(userId) })
+    queryClient.invalidateQueries({ queryKey: queryKeys.feedRoot(userId) })
+  }
+
   function setListingStatus(listing, status) {
     run(listing.id, () => apiRequest(`/admin/listings/${listing.id}`, { method: 'PATCH', body: { status } }),
-      updated => replace('listings', updated))
+      updated => { replace('listings', updated); invalidatePublicCaches() })
   }
 
   function deleteItem(list, path, item) {
     if (!window.confirm(`Delete "${item.title}"? This cannot be undone.`)) return
-    run(item.id, () => apiRequest(`${path}/${item.id}`, { method: 'DELETE' }), () => remove(list, item.id))
+    run(item.id, () => apiRequest(`${path}/${item.id}`, { method: 'DELETE' }), () => { remove(list, item.id); invalidatePublicCaches() })
   }
 
   function reviewClubRequest(request, decision) {
@@ -174,17 +205,23 @@ export default function Admin() {
   }
 
   function toggleReportTarget(kind, id, hidden) {
-    run(id, () => apiRequest(`/moderation/content/${kind}/${id}`, { method: 'PATCH', body: { hidden } }), () => reloadReports())
+    run(id, () => apiRequest(`/moderation/content/${kind}/${id}`, { method: 'PATCH', body: { hidden } }), () => {
+      reloadReports()
+      invalidatePublicCaches()
+    })
   }
 
   function deleteReportTarget(kind, id, title) {
     if (!window.confirm(`Delete "${title || 'this content'}"? This cannot be undone.`)) return
-    run(id, () => apiRequest(`/moderation/content/${kind}/${id}`, { method: 'DELETE' }), () => reloadReports())
+    run(id, () => apiRequest(`/moderation/content/${kind}/${id}`, { method: 'DELETE' }), () => {
+      reloadReports()
+      invalidatePublicCaches()
+    })
   }
 
   function saveFeedPost(post, changes, done) {
     run(post.id, () => apiRequest(`/admin/feed/${post.id}`, { method: 'PATCH', body: changes }),
-      updated => { replace('feed', updated); done() })
+      updated => { replace('feed', updated); invalidatePublicCaches(); done() })
   }
 
   return (
@@ -205,7 +242,7 @@ export default function Admin() {
           : state.error ? (
             <div role="alert" className="mt-10 border-2 border-ink bg-white p-6 shadow-hard">
               <p>{state.error}</p>
-              <button className="mt-4 mr-6 underline" onClick={() => setAttempt(attempt + 1)}>Try again</button>
+              <button className="mt-4 mr-6 underline" onClick={() => { profileQuery.refetch(); setAttempt(attempt + 1) }}>Try again</button>
               <a href="#/signup" className="underline">Go to sign in</a>
             </div>
           ) : !state.allowed ? (
