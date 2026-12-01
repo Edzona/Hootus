@@ -1,25 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
-import Nav from './components/Nav'
-import SignUp from './components/SignUp'
-import Hero from './components/Hero'
-import Ticker from './components/Ticker'
-import Feeds from './components/Feeds'
-import Community from './components/Community'
-import WhyHus from './components/WhyHus'
-import HowItWorks from './components/HowItWorks'
-import FinalCta from './components/FinalCta'
-import Footer from './components/Footer'
-import AccountStatus from './components/AccountStatus'
-import Admin from './components/Admin'
-import Moderation from './components/Moderation'
-import Campus from './components/campus/Campus'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import HubNav from './components/HubNav'
-import Marketplace from './components/Marketplace'
-import RealEstate from './components/RealEstate'
 import { supabase } from './lib/supabase'
 import { createDashboardRedirect } from './lib/authRedirect'
 import { queryClient } from './lib/queryClient'
 import useNotifications from './lib/useNotifications'
+
+const LandingPage = lazy(() => import('./components/LandingPage'))
+const SignUp = lazy(() => import('./components/SignUp'))
+const AccountStatus = lazy(() => import('./components/AccountStatus'))
+const Admin = lazy(() => import('./components/Admin'))
+const Moderation = lazy(() => import('./components/Moderation'))
+const Campus = lazy(() => import('./components/campus/Campus'))
+const Marketplace = lazy(() => import('./components/Marketplace'))
+const RealEstate = lazy(() => import('./components/RealEstate'))
 
 export default function App() {
   const [hash, setHash] = useState(() => window.location.hash)
@@ -79,34 +72,22 @@ export default function App() {
     </div>
   )
 
-  if (hash.startsWith('#/admin')) return <>{<Admin />}{toast}</>
-  if (hash.startsWith('#/moderation')) return <><Moderation />{toast}</>
+  const routeFallback = <div className="min-h-screen bg-paper" aria-busy="true" />
+  const hubFallback = <div className="min-h-screen bg-white" aria-busy="true" />
 
-  if (hash.startsWith('#/marketplace')) return <><HubNav hash={hash} unreadCount={notif.unreadCount} /><Marketplace />{toast}</>
-  if (hash.startsWith('#/real-estate')) return <><HubNav hash={hash} unreadCount={notif.unreadCount} /><RealEstate />{toast}</>
+  if (hash.startsWith('#/admin')) return <Suspense fallback={routeFallback}><Admin />{toast}</Suspense>
+  if (hash.startsWith('#/moderation')) return <Suspense fallback={routeFallback}><Moderation />{toast}</Suspense>
+
+  if (hash.startsWith('#/marketplace')) return <><HubNav hash={hash} unreadCount={notif.unreadCount} /><Suspense fallback={hubFallback}><Marketplace /></Suspense>{toast}</>
+  if (hash.startsWith('#/real-estate')) return <><HubNav hash={hash} unreadCount={notif.unreadCount} /><Suspense fallback={hubFallback}><RealEstate /></Suspense>{toast}</>
 
   if (/^#\/(dashboard|clubs|events|activity|saved|profile|club-studio)(\/|$)/.test(hash)) {
-    return <><HubNav hash={hash} unreadCount={notif.unreadCount} /><Campus hash={hash} notif={notif} />{toast}</>
+    return <><HubNav hash={hash} unreadCount={notif.unreadCount} /><Suspense fallback={hubFallback}><Campus hash={hash} notif={notif} /></Suspense>{toast}</>
   }
 
   if (hash.startsWith('#/signup')) {
-    return <><AccountStatus /><SignUp /></>
+    return <Suspense fallback={routeFallback}><AccountStatus /><SignUp /></Suspense>
   }
 
-  return (
-    <div className="grain relative min-h-screen overflow-x-clip">
-      <AccountStatus />
-      <Nav />
-      <main>
-        <Hero />
-        <Ticker />
-        <Feeds />
-        <Community />
-        <WhyHus />
-        <HowItWorks />
-        <FinalCta />
-      </main>
-      <Footer />
-    </div>
-  )
+  return <Suspense fallback={routeFallback}><LandingPage /></Suspense>
 }
