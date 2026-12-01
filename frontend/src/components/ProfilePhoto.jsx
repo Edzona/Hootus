@@ -51,7 +51,10 @@ export default function ProfilePhoto({ profile, initials, onSaved }) {
       // Storage only accepts files inside your own folder: avatars/<your Auth ID>/.
       const path = `${data.session.user.id}/${crypto.randomUUID()}.${photoTypes[file.type]}`
       const storage = getSupabase().storage.from('avatars')
-      const upload = await storage.upload(path, file, { contentType: file.type })
+      const upload = await storage.upload(path, file, {
+        contentType: file.type,
+        cacheControl: '7776000',
+      })
       if (upload.error) throw new Error('Your photo could not be uploaded. Please try again.')
       await savePhoto(storage.getPublicUrl(path).data.publicUrl, path)
     } catch (err) {
