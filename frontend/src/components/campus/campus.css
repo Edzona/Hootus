@@ -88,7 +88,7 @@
 .category-chips button { border: 1px solid var(--campus-line); background: #fff; border-radius: 6px; padding: 5px 9px; color: #5a646e; font-size: 10px; }
 .category-chips button.active { color: #fff; background: var(--campus-ink); border-color: var(--campus-ink); }
 .club-directory-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.directory-club { border: 1px solid var(--campus-line); border-radius: 9px; padding: 14px 10px 11px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.directory-club { border: 1px solid var(--campus-line); border-radius: 9px; padding: 14px 10px 11px; display: flex; flex-direction: column; align-items: center; text-align: center; content-visibility: auto; contain-intrinsic-size: auto 130px; }
 .directory-club-link { display: flex; flex-direction: column; align-items: center; width: 100%; flex: 1; }
 .directory-club-link strong { font-size: 11px; line-height: 1.4; margin-top: 9px; }
 .directory-club-link > span:last-child { font-size: 9px; color: var(--campus-muted); margin-top: 3px; }
@@ -110,7 +110,7 @@
 .feed-section-heading h2 { font-size: 12px; font-weight: 600; }
 .feed-section-heading > span { font-size: 10px; color: var(--campus-muted); }
 .feed-section-heading > a { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--campus-red); }
-.campus-post { padding: 23px 28px 10px; border-bottom: 1px solid var(--campus-line); }
+.campus-post { padding: 23px 28px 10px; border-bottom: 1px solid var(--campus-line); content-visibility: auto; contain-intrinsic-size: auto 320px; }
 .post-identity { display: flex; align-items: center; gap: 10px; }
 .post-author { display: block; font-size: 12px; font-weight: 700; }
 .post-author:hover, .event-title:hover, .campus-text-link:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -300,13 +300,13 @@
   .campus-shell { display: block; padding: 0; }
   .campus-sidebar { position: static; height: auto; padding: 0; }
   .campus-brand, .sidebar-note, .campus-user, .back-to-site { display: none; }
-  .campus-nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 40; background: #fffffff7; backdrop-filter: blur(12px); flex-direction: row; gap: 0; border-top: 1px solid var(--campus-line); padding: 5px 4px calc(5px + env(safe-area-inset-bottom)); justify-content: space-around; }
+  .campus-nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 40; background: #fff; backdrop-filter: none; flex-direction: row; gap: 0; border-top: 1px solid var(--campus-line); padding: 5px 4px calc(5px + env(safe-area-inset-bottom)); justify-content: space-around; }
   .campus-nav > a { padding: 8px 3px; gap: 4px; border-radius: 6px; flex-direction: column; font-size: 9px; min-width: 56px; position: relative; }
   .campus-nav > a svg { width: 20px; height: 20px; }
   .campus-nav > a.active { background: transparent; }
   .nav-count { position: absolute; top: 2px; right: 7px; font-size: 8px; min-width: 14px; }
   .campus-main { border: none; padding-bottom: 90px; }
-  .campus-header { height: 61px; padding: 0 20px; }
+  .campus-header { height: 61px; padding: 0 20px; background: #fff; backdrop-filter: none; }
   .campus-header > div { font-size: 15px; }
   .communities-intro { padding: 26px 20px 23px; gap: 12px; }
   .communities-intro h1 { font-size: 34px; }
@@ -399,3 +399,11 @@
 .housing-welcome { background: #f2f8fb; }
 .housing-welcome h1 { color: #245282; }
 .housing-listings .campus-listing[open] summary { background: #f2f8fb; }
+
+.campus-skeleton { display: flex; flex-direction: column; gap: 14px; padding: 20px 28px 0; }
+.skeleton-bar { border-radius: 8px; background: #f2f4f6; }
+.skeleton-search { height: 42px; }
+.skeleton-card { height: 120px; border-radius: 9px; background: #f6f7f9; border: 1px solid var(--campus-line); }
+@media (max-width: 600px) {
+  .campus-skeleton { padding: 16px 20px 0; }
+}

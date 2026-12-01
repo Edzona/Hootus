@@ -1,9 +1,7 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { Suspense, createContext, lazy, useContext, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import Icon from './Icon'
-import ClubStudio from './ClubStudio'
-import Profile from '../Profile'
 import { apiRequest } from '../../lib/api'
 import { queryKeys } from '../../lib/queryClient'
 import { useAuthUserId, useMyProfile } from '../../lib/useAuth'
@@ -12,6 +10,9 @@ import ReportButton from '../ReportButton'
 import useCampusData from './useCampusData'
 import { ModerationTarget } from '../../../../backend/src/types/domain'
 import './campus.css'
+
+const ClubStudio = lazy(() => import('./ClubStudio'))
+const Profile = lazy(() => import('../Profile'))
 
 function Avatar({ club = { color: 'plum', mark: '✳' }, large = false }) {
   return <span className={`campus-avatar tone-${club.color}${large ? ' avatar-large' : ''}`} aria-hidden="true">{club.mark}</span>
@@ -76,7 +77,7 @@ function PhotoGrid({ urls, label }) {
   return (
     <div className="mt-3 grid grid-cols-2 gap-2">
       {urls.map((url, idx) => (
-        <img key={url} src={url} alt={`${label} ${idx + 1}`} className="h-44 w-full rounded-lg border border-[#ebe7e4] object-cover" />
+        <img key={url} src={url} alt={`${label} ${idx + 1}`} loading="lazy" decoding="async" className="h-44 w-full rounded-lg border border-[#ebe7e4] object-cover" />
       ))}
     </div>
   )
@@ -136,7 +137,7 @@ export default function Campus({ hash, notif }) {
   const campus = useCampusData()
   const { clubs, events, posts, savedPosts, following, saved, liked,
     follow, save, like: toggleLiked, busy, notice, setNotice, incomingCount, revealPosts } = campus
-  const profileQuery = useMyProfile(userId, { enabled: !campus.signInRequired && campus.hasData })
+  const profileQuery = useMyProfile(userId, { enabled: Boolean(userId) })
   const profile = profileQuery.data ?? null
   const profileSettled = !campus.hasData || !profileQuery.isLoading
   const feedEnabled = !campus.signInRequired && campus.hasData
@@ -386,7 +387,27 @@ export default function Campus({ hash, notif }) {
   }
 
   // The layout depends on the role, so wait for the profile instead of flashing the student view.
-  if (campus.loading || (campus.hasData && !profileSettled)) return <div className="campus-app"><div className="campus-empty" role="status">Loading your campus…</div></div>
+  if (campus.loading || (campus.hasData && !profileSettled)) {
+    return (
+      <div className="campus-app">
+        <div className="campus-shell">
+          <aside className="campus-sidebar" aria-hidden="true" />
+          <main className="campus-main">
+            <header className="campus-header">
+              <div><span>{title}</span></div>
+              <span className="preview-badge"><span />Loading…</span>
+            </header>
+            <div className="campus-skeleton" aria-hidden="true">
+              <div className="skeleton-bar skeleton-search" />
+              <div className="skeleton-card" />
+              <div className="skeleton-card" />
+            </div>
+            <div className="campus-empty" role="status">Loading your campus…</div>
+          </main>
+        </div>
+      </div>
+    )
+  }
 
   return <CampusContext.Provider value={{ following, follow, liked, toggleLiked, saved, save, visibleClubs, category, setCategory, clubById, eventById, clubs, events, publish: campus.publish, busy, setNotice }}><div className="campus-app">
     <a className="campus-skip" href="#campus-main" onClick={(event) => { event.preventDefault(); mainRef.current?.focus() }}>Skip to content</a>
@@ -394,7 +415,7 @@ export default function Campus({ hash, notif }) {
       <aside className="campus-sidebar"><a href='#/profile' className='campus-user'><span className='user-avatar' style={userAvatarUrl ? { backgroundImage: 'url(' + userAvatarUrl + ')', backgroundSize: 'cover', backgroundPosition: 'center' } : {}} aria-hidden='true'>{userAvatarUrl ? '' : userInitials}</span><span><strong>{userName}</strong><small>Make yourself at home</small></span><Icon name='arrow' size={16} /></a><nav className="campus-nav" aria-label="Campus navigation">{visibleNav.map((item) => { const active = path === item.path || item.path === '/dashboard' && (isClubDetail || isEventDetail); return <a key={item.path} href={`#${item.path}`} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined}><Icon name={item.icon} /><span>{item.label}</span>{item.path === '/activity' && unreadCount > 0 && <span className="nav-count">{unreadCount}</span>}</a> })}</nav><div className="sidebar-note"><span aria-hidden="true">↗</span><p>A campus is a place.<br />A community is its people.</p><a href="#/dashboard" onClick={() => setTab('discover')}>Find yours here.</a></div><a href="#top" className="back-to-site">About HUS <Icon name="external" size={13} /></a></aside>
       <main id="campus-main" className="campus-main" tabIndex={-1} ref={mainRef}>
         <header className="campus-header"><div>{(isClubDetail || isEventDetail) && <a href="#/clubs" className="campus-back" aria-label="Back to communities"><Icon name="back" size={20} /></a>}<span>{title}</span></div><span className="preview-badge"><span />{campus.error ? 'Updates paused' : campus.hasData ? 'Connected' : 'HUS Campus'}</span></header>
-        {campus.hasData && campus.error && <div className="campus-error" role="alert">Updates paused. {campus.error}<button type="button" onClick={campus.refresh}>Retry</button></div>}{renderMain()}<footer className="campus-feed-footer">Seeded sample clubs and listings are illustrative, not official TUJ records.</footer>
+        {campus.hasData && campus.error && <div className="campus-error" role="alert">Updates paused. {campus.error}<button type="button" onClick={campus.refresh}>Retry</button></div>}<Suspense fallback={<div className="campus-empty" role="status">Loading…</div>}>{renderMain()}</Suspense><footer className="campus-feed-footer">Seeded sample clubs and listings are illustrative, not official TUJ records.</footer>
       </main>
       {!isPartner && <aside className="campus-right" aria-label="Discover clubs and events"><div className="right-top"><span className="campus-caption">A little outside your circle</span><span aria-hidden="true">✳</span></div><section className="suggested-clubs"><div className="section-line"><h2>Room for one more.</h2></div><p>Your next favorite club could be right here.</p>{clubs.filter((club) => !following.includes(club.id)).slice(0, 3).map((club) => <div className="suggested-club" key={club.id}><a href={`#/clubs/${club.id}`}><Avatar club={club} /><span><strong>{club.name}</strong><small>{club.category}</small></span></a><FollowButton club={club} compact /></div>)}{clubs.length > 0 && clubs.every((club) => following.includes(club.id)) && <p className="inline-empty">You’re following every club here. Your campus circle is growing.</p>}<a className="campus-text-link" href="#/clubs" onClick={() => { setTab('discover'); setCategory('All'); setQuery('') }}>Explore all communities<Icon name="arrow" size={15} /></a></section><section className="right-events"><div className="section-line"><h2>Pencil it in.</h2><Icon name="calendar" size={18} /></div><p>A few good reasons to close your laptop.</p>{events.map((event) => <a href={`#/events/${event.id}`} className="right-event" key={event.id}><span className="event-date"><small>{event.month}</small><strong>{event.day}</strong></span><span><strong>{event.title}</strong><small>{clubById(event.club)?.name || 'Campus club'}</small></span><Icon name="arrow" size={15} /></a>)}</section><div className="campus-right-note"><span className="note-flower" aria-hidden="true">✳</span><h2>Show up as you are.</h2><p>New to campus? New to Tokyo?<br />There’s a place for you here.</p><a href="#/clubs" onClick={() => setTab('discover')}>Start with a club<Icon name="arrow" size={16} /></a></div><p className="right-footnote">HUS is a student community concept.<br />Sample clubs are not official TUJ listings.</p></aside>}
     </div>
