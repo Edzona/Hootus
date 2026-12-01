@@ -132,6 +132,7 @@ export default function Campus({ hash, notif }) {
   const { clubs, events, posts, savedPosts, following, saved, liked,
     follow, save, like: toggleLiked, busy, notice, setNotice, incomingCount, revealPosts } = campus
   const [profile, setProfile] = useState(null)
+  const [profileSettled, setProfileSettled] = useState(false)
   const [offers, setOffers] = useState([])
   const [tab, setTab] = useState('discover')
   const notifications = notif?.notifications ?? []
@@ -150,11 +151,12 @@ export default function Campus({ hash, notif }) {
   }, [])
 
   useEffect(() => {
-    if (campus.signInRequired || !campus.hasData) { setProfile(null); setOffers([]); return }
+    if (campus.signInRequired || !campus.hasData) { setProfile(null); setOffers([]); setProfileSettled(false); return }
     const controller = new AbortController()
     apiRequest('/profile/me', { signal: controller.signal })
       .then(setProfile)
       .catch(() => {})
+      .finally(() => { if (!controller.signal.aborted) setProfileSettled(true) })
     loadOffers(controller.signal)
     return () => controller.abort()
   }, [campus.signInRequired, campus.hasData, loadOffers])
@@ -392,6 +394,9 @@ export default function Campus({ hash, notif }) {
       </div>
     </>
   }
+
+  // The layout depends on the role, so wait for the profile instead of flashing the student view.
+  if (campus.loading || (campus.hasData && !profileSettled)) return <div className="campus-app"><div className="campus-empty" role="status">Loading your campus…</div></div>
 
   return <CampusContext.Provider value={{ following, follow, liked, toggleLiked, saved, save, visibleClubs, category, setCategory, clubById, eventById, clubs, events, publish: campus.publish, busy, setNotice }}><div className="campus-app">
     <a className="campus-skip" href="#campus-main" onClick={(event) => { event.preventDefault(); mainRef.current?.focus() }}>Skip to content</a>

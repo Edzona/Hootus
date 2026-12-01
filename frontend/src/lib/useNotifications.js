@@ -54,7 +54,8 @@ export default function useNotifications(hash) {
   const [notifications, setNotifications] = useState([])
   const [toast, setToast] = useState(null)
   const lastKeyRef = useRef(null)
-  const onActivity = hash.startsWith('#/activity')
+  const onActivityRef = useRef(false)
+  onActivityRef.current = hash.startsWith('#/activity')
 
   useEffect(() => {
     if (!supabase) return
@@ -78,13 +79,13 @@ export default function useNotifications(hash) {
         if (lastKeyRef.current !== null && nextKey && nextKey !== lastKeyRef.current) {
           setToast({
             text: formatNotification(latest).title,
-            href: onActivity ? null : '#/activity',
+            href: onActivityRef.current ? null : '#/activity',
           })
         }
         lastKeyRef.current = nextKey
       })
       .catch(() => {})
-  }, [signedIn, onActivity])
+  }, [signedIn])
 
   useEffect(() => {
     if (!signedIn) {
@@ -103,7 +104,7 @@ export default function useNotifications(hash) {
       clearInterval(interval)
       document.removeEventListener('visibilitychange', poll)
     }
-  }, [signedIn, hash, load])
+  }, [signedIn, load])
 
   useEffect(() => {
     if (!toast) return
