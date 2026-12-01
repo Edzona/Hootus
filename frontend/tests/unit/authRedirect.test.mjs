@@ -15,10 +15,18 @@ function router(hash = '') {
 
 describe('authRedirect', () => {
   describe('createDashboardRedirect', () => {
-    it('redirects restored sessions on sign-in pages to the dashboard', () => {
-      const { handle, destinations } = router('#/signup')
+    it('redirects restored sessions on sign-in or home entry URLs to the dashboard', () => {
+      for (const hash of ['', '#', '#/', '#/signup']) {
+        const { handle, destinations } = router(hash)
+        handle('INITIAL_SESSION', session)
+        assert.deepEqual(destinations, ['#/dashboard'], `Expected redirect for "${hash}"`)
+      }
+    })
+
+    it('preserves #top when restoring a session so About HUS stays reachable', () => {
+      const { handle, destinations } = router('#top')
       handle('INITIAL_SESSION', session)
-      assert.deepEqual(destinations, ['#/dashboard'])
+      assert.deepEqual(destinations, [])
     })
 
     it('redirects a new sign-in after an anonymous session to the dashboard', () => {

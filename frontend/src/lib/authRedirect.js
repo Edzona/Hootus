@@ -7,8 +7,9 @@ export function createDashboardRedirect({ getHash, navigate }) {
     previousUserId = userId
     if (!session || (event !== 'INITIAL_SESSION' && event !== 'SIGNED_IN')) return
 
-    const onSignInPage = /^#\/signup(?:[/?]|$)/.test(getHash())
-    if (onSignInPage || newSignIn) {
+    const hash = getHash()
+    const onEntryPage = hash === '' || hash === '#' || hash === '#/' || /^#\/signup(?:[/?]|$)/.test(hash)
+    if (onEntryPage || newSignIn) {
       navigate('#/dashboard')
     }
   }
