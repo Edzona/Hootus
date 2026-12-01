@@ -43,20 +43,20 @@ export default function HubNav({ hash, unreadCount = 0 }) {
 
   return (
     <header className="w-full border-b-2 border-ink bg-paper">
-      <nav className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3 md:px-8" aria-label="HUS hub">
+      <nav className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-5 sm:py-3 md:px-8" aria-label="HUS hub">
         <a href="#/dashboard" aria-label="HUS home">
           <Wordmark />
         </a>
-        <div className="flex items-center gap-3">
-          <ul className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <ul className="flex items-center gap-0.5 sm:gap-1">
             {tabs.map((tab) => {
               const isActive = active === tab.id
               return (
                 <li key={tab.id}>
                   <a
                     href={tab.href}
-                    className={`block border-b-4 px-4 py-2 font-mono text-xs uppercase tracking-widest ${isActive ? `bg-ink text-paper ${accent[active]}` : 'border-transparent text-ink hover:bg-ink/5'}`}
-                    aria-current={isActive ? 'page' : undefined}
+                    className={`block border-b-4 px-2.5 py-1.5 font-mono text-[11px] uppercase tracking-wider sm:px-4 sm:py-2 sm:text-xs sm:tracking-widest ${isActive ? `bg-ink text-paper ${accent[active]}` : 'border-transparent text-ink hover:bg-ink/5'}`}
+                    aria-current={active === tab.id ? 'page' : undefined}
                   >
                     {tab.label}
                     {tab.id === 'community' && unreadCount > 0 && (
@@ -73,7 +73,7 @@ export default function HubNav({ hash, unreadCount = 0 }) {
             <button
               type="button"
               onClick={signOut}
-              className="border border-ink/25 bg-white px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-ink/75 transition hover:border-ink hover:text-ink"
+              className="border border-ink/25 bg-white px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-ink/75 transition hover:border-ink hover:text-ink sm:px-3 sm:py-1.5 sm:text-xs"
             >
               Sign out
             </button>
