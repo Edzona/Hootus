@@ -7,7 +7,9 @@ const api = createTestApi();
 const { call } = api;
 
 test('health, protected routes, CORS, JSON errors and 404s', async () => {
-  assert.equal((await call('/health')).status, 200);
+  const health = await call('/health');
+  assert.equal(health.status, 200);
+  assert.equal(health.headers.get('cache-control'), 'no-store');
   assert.equal((await call('/api/health')).status, 200);
   for (const path of [
     '/api/profile/me', '/api/listings', '/api/feed', '/api/campus',

@@ -5,7 +5,7 @@ import {
   partnerCategories, ReviewStatus,
 } from '../../src/types/clubOptions.js';
 import {
-  CampusAction, FeedPostKind, ListingCategory, ListingStatus, ModerationTarget, ReportStatus, UserRole,
+  CampusAction, FeedPostKind, ListingCategory, ListingStatus, ModerationTarget, NotificationKind, ReportStatus, UserRole,
 } from '../../src/types/domain.js';
 import { listingCategorySchema, userRoleSchema } from '../../src/types/domainSchemas.js';
 import { ErrorCode } from '../../src/types/errorCode.js';
@@ -21,6 +21,7 @@ describe('domain types', () => {
       assert.deepEqual(Object.values(CampusAction), ['follow', 'like', 'save', 'rsvp']);
       assert.deepEqual(Object.values(ModerationTarget), ['listing', 'feed_post', 'club_post']);
       assert.deepEqual(Object.values(ReportStatus), ['open', 'resolved', 'dismissed']);
+      assert.deepEqual(Object.values(NotificationKind), ['listing', 'club_post', 'club_event', 'club_join_request', 'club_join_accepted']);
     });
 
     it('club option enums preserve wire values', () => {
