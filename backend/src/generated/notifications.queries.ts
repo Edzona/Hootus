@@ -139,31 +139,34 @@ const markAllNotificationsReadIR: any = {"usedParamSet":{},"params":[],"statemen
 export const markAllNotificationsRead = new PreparedQuery<IMarkAllNotificationsReadParams,IMarkAllNotificationsReadResult>(markAllNotificationsReadIR);
 
 
-/** 'MarkListingNotificationsRead' parameters type */
-export type IMarkListingNotificationsReadParams = void;
+/** 'MarkNotificationsRead' parameters type */
+export interface IMarkNotificationsReadParams {
+  kind?: string | null | void;
+}
 
-/** 'MarkListingNotificationsRead' return type */
-export interface IMarkListingNotificationsReadResult {
+/** 'MarkNotificationsRead' return type */
+export interface IMarkNotificationsReadResult {
   id: string;
 }
 
-/** 'MarkListingNotificationsRead' query type */
-export interface IMarkListingNotificationsReadQuery {
-  params: IMarkListingNotificationsReadParams;
-  result: IMarkListingNotificationsReadResult;
+/** 'MarkNotificationsRead' query type */
+export interface IMarkNotificationsReadQuery {
+  params: IMarkNotificationsReadParams;
+  result: IMarkNotificationsReadResult;
 }
 
-const markListingNotificationsReadIR: any = {"usedParamSet":{},"params":[],"statement":"-- Viewing the listings page clears your \"new listings\" notification.\nupdate public.notifications set read_at = now()\nwhere kind = 'listing' and read_at is null\nreturning public_id as id"};
+const markNotificationsReadIR: any = {"usedParamSet":{"kind":true},"params":[{"name":"kind","required":false,"transform":{"type":"scalar"},"locs":[{"a":151,"b":155},{"a":181,"b":185}]}],"statement":"-- Marks unread notifications read, optionally filtered to a single kind.\nupdate public.notifications set read_at = now()\nwhere read_at is null\n  and (:kind::text is null or kind = :kind::text)\nreturning public_id as id"};
 
 /**
  * Query generated from SQL:
  * ```
- * -- Viewing the listings page clears your "new listings" notification.
+ * -- Marks unread notifications read, optionally filtered to a single kind.
  * update public.notifications set read_at = now()
- * where kind = 'listing' and read_at is null
+ * where read_at is null
+ *   and (:kind::text is null or kind = :kind::text)
  * returning public_id as id
  * ```
  */
-export const markListingNotificationsRead = new PreparedQuery<IMarkListingNotificationsReadParams,IMarkListingNotificationsReadResult>(markListingNotificationsReadIR);
+export const markNotificationsRead = new PreparedQuery<IMarkNotificationsReadParams,IMarkNotificationsReadResult>(markNotificationsReadIR);
 
 

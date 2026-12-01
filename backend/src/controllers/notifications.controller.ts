@@ -5,9 +5,13 @@ import * as q from '../generated/notifications.queries.js';
 import { assertAuthenticated } from '../helpers/auth.js';
 import { HttpError } from '../helpers/errors.js';
 import { pageSchema } from '../helpers/validation.js';
+import { NotificationKind } from '../types/domain.js';
 import { ErrorCode } from '../types/errorCode.js';
 
 export const notificationParams = z.strictObject({ notificationId: z.uuid() });
+export const markNotificationsReadBody = z.strictObject({
+  kind: z.enum(NotificationKind).optional(),
+});
 
 export const getNotifications: RequestHandler = async (req, res) => {
   assertAuthenticated(req);
@@ -33,13 +37,13 @@ export const getNotifications: RequestHandler = async (req, res) => {
     updatedAt: n.updated_at,
     read: n.read_at !== null,
   }));
-  res.set('Cache-Control', 'private, no-store').json({ data, meta: { unread } });
+  res.json({ data, meta: { unread } });
 };
 
 export const getUnreadCount: RequestHandler = async (req, res) => {
   assertAuthenticated(req);
   const [row] = await req.db(tx => q.countUnreadNotifications.run(undefined, tx));
-  res.set('Cache-Control', 'private, no-store').json({ data: { unread: row?.unread ?? 0 } });
+  res.json({ data: { unread: row?.unread ?? 0 } });
 };
 
 export const markNotificationRead: RequestHandler = async (req, res) => {
@@ -53,5 +57,12 @@ export const markNotificationRead: RequestHandler = async (req, res) => {
 export const markAllNotificationsRead: RequestHandler = async (req, res) => {
   assertAuthenticated(req);
   const rows = await req.db(tx => q.markAllNotificationsRead.run(undefined, tx));
+  res.json({ data: { marked: rows.length } });
+};
+
+export const markNotificationsRead: RequestHandler = async (req, res) => {
+  assertAuthenticated(req);
+  const { kind } = res.locals.body as z.infer<typeof markNotificationsReadBody>;
+  const rows = await req.db(tx => q.markNotificationsRead.run({ kind: kind ?? null }, tx));
   res.json({ data: { marked: rows.length } });
 };

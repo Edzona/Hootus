@@ -49,7 +49,10 @@ export async function uploadListingPhotos(files) {
     for (const file of files) {
       const blob = await compressPhoto(file)
       const path = `${crypto.randomUUID()}.jpg`
-      const { error } = await storage.upload(path, blob, { contentType: 'image/jpeg' })
+      const { error } = await storage.upload(path, blob, {
+        contentType: 'image/jpeg',
+        cacheControl: '7776000',
+      })
       if (error) throw new Error('A photo could not be uploaded. Please try again.')
       paths.push(path)
     }

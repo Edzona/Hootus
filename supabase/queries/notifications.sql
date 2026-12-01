@@ -28,8 +28,9 @@ update public.notifications set read_at = now()
 where read_at is null
 returning public_id as id;
 
-/* @name MarkListingNotificationsRead */
--- Viewing the listings page clears your "new listings" notification.
+/* @name MarkNotificationsRead */
+-- Marks unread notifications read, optionally filtered to a single kind.
 update public.notifications set read_at = now()
-where kind = 'listing' and read_at is null
+where read_at is null
+  and (:kind::text is null or kind = :kind::text)
 returning public_id as id;

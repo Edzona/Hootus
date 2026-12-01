@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { CampusAction, ListingCategory, UserRole } from '../../src/types/domain.js';
+import { CampusAction, ListingCategory, NotificationKind, UserRole } from '../../src/types/domain.js';
 import { createTestApi } from '../helpers/api.js';
 import { createIntegrationFixture, integrationOptions } from '../helpers/fixtures.js';
 
@@ -51,13 +51,26 @@ test('notifications integrate listings, campus, privacy, and read state', integr
       const partnerNotifs = await call('/api/notifications?limit=100', partner.token);
       assert(!(partnerNotifs.body.data as { listing: string | null }[]).some(n => n.listing === listingId));
 
-      await call('/api/listings?limit=10&offset=1', clubLeader.token);
-      const afterOffset1 = await call('/api/notifications?limit=100', clubLeader.token);
-      assert.equal((afterOffset1.body.data as { id: string; read: boolean }[]).find(n => n.id === notif.id)?.read, false);
+      const listingsOffset1 = await call('/api/listings?limit=10&offset=1', clubLeader.token);
+      assert.equal(listingsOffset1.headers.get('cache-control'), 'private, no-store');
+      const listingsOffset0 = await call('/api/listings?limit=10&offset=0', clubLeader.token);
+      assert.equal(listingsOffset0.headers.get('cache-control'), 'private, no-store');
 
-      await call('/api/listings?limit=10&offset=0', clubLeader.token);
-      const afterOffset0 = await call('/api/notifications?limit=100', clubLeader.token);
-      assert.equal((afterOffset0.body.data as { id: string; read: boolean }[]).find(n => n.id === notif.id)?.read, true);
+      // Reading listings is pure read-only and leaves notifications unread.
+      const afterListings = await call('/api/notifications?limit=100', clubLeader.token);
+      assert.equal((afterListings.body.data as { id: string; read: boolean }[]).find(n => n.id === notif.id)?.read, false);
+
+      // Marking another kind read does not clear listing notifications.
+      const otherKind = await call('/api/notifications/mark_read', clubLeader.token, { kind: NotificationKind.ClubPost }, {}, 'POST');
+      assert.equal(otherKind.status, 200);
+      const afterOtherKind = await call('/api/notifications?limit=100', clubLeader.token);
+      assert.equal((afterOtherKind.body.data as { id: string; read: boolean }[]).find(n => n.id === notif.id)?.read, false);
+
+      const markedListings = await call('/api/notifications/mark_read', clubLeader.token, { kind: NotificationKind.Listing }, {}, 'POST');
+      assert.equal(markedListings.status, 200, JSON.stringify(markedListings.body));
+      assert(markedListings.body.data.marked >= 1);
+      const afterMarkRead = await call('/api/notifications?limit=100', clubLeader.token);
+      assert.equal((afterMarkRead.body.data as { id: string; read: boolean }[]).find(n => n.id === notif.id)?.read, true);
     });
 
     await t.test('club notifications support mark-read isolation and read-all', async () => {

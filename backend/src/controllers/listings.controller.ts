@@ -6,7 +6,6 @@ import {
   getMySoldListings as selectMySold,
   getListingContact as selectContact,
 } from '../generated/listings.queries.js';
-import { markListingNotificationsRead } from '../generated/notifications.queries.js';
 import { withAuthor } from '../helpers/authors.js';
 import { assertOwnsPhotos, extractPhotoNames, imageUrlsSchema, pageSchema } from '../helpers/validation.js';
 import type { RequestHandler } from 'express';
@@ -62,11 +61,7 @@ export const updateListing: RequestHandler = async (req, res) => {
 export const getListings: RequestHandler = async (req, res) => {
   assertAuthenticated(req);
   const { limit, offset, category } = res.locals.query as z.infer<typeof listingsQuery>;
-  const data = await req.db(async tx => {
-    // Viewing the first page clears your "new listings" notification (and re-arms it).
-    if (offset === 0) await markListingNotificationsRead.run(undefined, tx);
-    return selectPosts.run({ limit, offset, categories: category ?? null }, tx);
-  });
+  const data = await req.db(tx => selectPosts.run({ limit, offset, categories: category ?? null }, tx));
   res.json({ data: data.map(withAuthor) });
 };
 

@@ -112,7 +112,7 @@ export const getCampus: RequestHandler = async (req, res) => {
       })),
     };
   });
-  res.set('Cache-Control', 'private, no-store').json({ data });
+  res.json({ data });
 };
 
 export const setCampusAction: RequestHandler = async (req, res) => {

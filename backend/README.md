@@ -148,6 +148,7 @@ Health returns `{ status: "ok" }` and checks process liveness only.
 | GET | `/api/notifications` | Confirmed member; own notifications, newest first, with `meta.unread` |
 | GET | `/api/notifications/unread-count` | Confirmed member; `{ unread }` |
 | POST | `/api/notifications/:notificationId/read` | Confirmed member; own notification, 204 |
+| POST | `/api/notifications/mark_read` | Confirmed member; optional `{ kind }` filter, `{ marked }` |
 | POST | `/api/notifications/read-all` | Confirmed member; `{ marked }` |
 | GET, POST | `/api/digest/send` | Cron job (`Authorization: Bearer <CRON_SECRET>`); sends daily digest emails |
 | GET | `/api/digest/unsubscribe` | Public; one-click unsubscribe with signed `?token=` |

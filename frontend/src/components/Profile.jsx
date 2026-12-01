@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Wordmark } from './Logo'
 import { supabase } from '../lib/supabase'
-import { apiRequest } from '../lib/api'
+import { queryKeys } from '../lib/queryClient'
+import { useAuthUserId, useMyProfile } from '../lib/useAuth'
 import ProfileEditor from './ProfileEditor'
 import ProfilePhoto from './ProfilePhoto'
 import SoldHistory from './SoldHistory'
@@ -9,42 +11,22 @@ import SoldHistory from './SoldHistory'
 const roles = { student: 'Student', club_leader: 'Club leader', partner: 'Partner', admin: 'Admin', moderator: 'Moderator' }
 
 export default function Profile({ embedded = false, onProfileChange }) {
-  const [profile, setProfile] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [attempt, setAttempt] = useState(0)
-  const [userId, setUserId] = useState(undefined)
+  const { userId, authError } = useAuthUserId()
+  const queryClient = useQueryClient()
+  const { data: profile = null, isLoading, error: profileError, refetch } = useMyProfile(userId)
   const [section, setSection] = useState('about')
 
   useEffect(() => {
-    if (!supabase) { window.location.hash = '/signup'; return }
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserId(session?.user.id ?? null)
-      if (!session) {
-        setProfile(null)
-        window.location.hash = '/signup'
-      }
-    })
-    return () => subscription.unsubscribe()
-  }, [])
-
-  useEffect(() => {
-    setProfile(null)
-    setError('')
-    if (!userId) { setLoading(userId === undefined); return }
-    const controller = new AbortController()
-    setLoading(true)
-    apiRequest('/profile/me', { signal: controller.signal })
-      .then(next => { if (!controller.signal.aborted) setProfile(next) })
-      .catch(err => { if (!controller.signal.aborted) setError(err.message) })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
-    return () => controller.abort()
-  }, [attempt, userId])
+    if (!supabase || userId === null) window.location.hash = '/signup'
+  }, [userId])
 
   function handleSaved(next) {
-    setProfile(next)
+    if (userId) queryClient.setQueryData(queryKeys.profile(userId), next)
     onProfileChange?.(next)
   }
+
+  const loading = userId === undefined || (Boolean(userId) && isLoading && !profile)
+  const error = authError || profileError?.message || ''
 
   const initials = (profile?.full_name || 'TUJ Student').split(/\s+/)
     .filter(part => /^[\p{L}\p{N}]/u.test(part)).slice(0, 2).map(part => part[0]).join('')
@@ -55,7 +37,7 @@ export default function Profile({ embedded = false, onProfileChange }) {
         : error ? (
           <div role="alert" className="rounded-2xl border border-[#ebe7e4] bg-white p-6">
             <p>{error}</p>
-            <button className="mt-4 mr-6 underline" onClick={() => setAttempt(attempt + 1)}>Try again</button>
+            <button className="mt-4 mr-6 underline" onClick={() => refetch()}>Try again</button>
             <a href="#/signup" className="underline">Go to sign in</a>
           </div>
         ) : profile && (

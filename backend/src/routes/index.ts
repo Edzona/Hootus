@@ -22,6 +22,10 @@ routes.use('/digest', digestRoutes);
 
 // Shared auth shell: register student-facing modules here.
 protectedRoutes.use(requireAuth);
+protectedRoutes.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  next();
+});
 protectedRoutes.use('/listings', listingsRoutes);
 protectedRoutes.use('/feed', feedRoutes);
 protectedRoutes.use('/profile', profileRoutes);
