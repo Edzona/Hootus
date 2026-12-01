@@ -18,7 +18,7 @@ export default {
         display: grotesk,
         serif: ['"Instrument Serif"', 'Georgia', 'serif'],
         mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
-        jp: ['"Noto Sans JP"', 'sans-serif'],
+        jp: ['"Hiragino Sans"', '"Hiragino Kaku Gothic ProN"', '"Yu Gothic UI"', '"Noto Sans JP"', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
         hard: '4px 4px 0 0 #14110F',
